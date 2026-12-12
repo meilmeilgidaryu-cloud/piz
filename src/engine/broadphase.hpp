@@ -36,7 +36,13 @@ public:
         std::sort(ids.begin(), ids.end());
         if (std::adjacent_find(ids.begin(), ids.end()) != ids.end()) return false;
 
-        struct CellEntry { std::int64_t x; std::int64_t y; std::uint32_t id; };
+        struct CellEntry {
+            std::int64_t x;
+            std::int64_t y;
+            std::int64_t min_x;
+            std::int64_t min_y;
+            std::uint32_t id;
+        };
         std::vector<CellEntry> entries;
         entries.reserve(proxies.size());
         std::vector<std::uint32_t> overflow;
@@ -63,7 +69,7 @@ public:
             }
             for (auto x = min_x;; ++x) {
                 for (auto y = min_y;; ++y) {
-                    entries.push_back({x, y, proxy.id});
+                    entries.push_back({x, y, min_x, min_y, proxy.id});
                     if (y == max_y) break;
                 }
                 if (x == max_x) break;
@@ -84,9 +90,20 @@ public:
             std::size_t end = begin + 1;
             while (end < entries.size() && entries[end].x == entries[begin].x &&
                    entries[end].y == entries[begin].y) ++end;
-            for (std::size_t i = begin; i < end; ++i)
-                for (std::size_t j = i + 1; j < end; ++j)
-                    add_pair(entries[i].id, entries[j].id);
+            // A pair sharing several cells is emitted only in its first
+            // common cell (the component-wise maximum of its minimum cells).
+            // This avoids a large duplicate-pair allocation in dense scenes.
+            for (std::size_t i = begin; i < end; ++i) {
+                for (std::size_t j = i + 1; j < end; ++j) {
+                    const auto first_common_x =
+                        std::max(entries[i].min_x, entries[j].min_x);
+                    const auto first_common_y =
+                        std::max(entries[i].min_y, entries[j].min_y);
+                    if (entries[begin].x == first_common_x &&
+                        entries[begin].y == first_common_y)
+                        add_pair(entries[i].id, entries[j].id);
+                }
+            }
             begin = end;
         }
         // Conservative fallback: oversized proxies are paired with every proxy.

@@ -85,6 +85,23 @@ void test_broadphase() {
             "Randomized candidate pairs must be sorted");
     require(std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
             "Randomized candidate pairs must be unique");
+    // Dense proxies span several cells; every pair must be emitted once.
+    std::vector<piz::BroadphaseProxy2D> dense;
+    dense.reserve(64);
+    for (std::uint32_t i = 0; i < 64; ++i) {
+        const double offset = static_cast<double>(i) * 0.0001;
+        dense.push_back({1000U + i,
+                         {{-1.0 + offset, -1.0 + offset},
+                          {1.0 + offset, 1.0 + offset}}});
+    }
+    require(randomized_grid.compute_pairs(dense, pairs),
+            "Dense proxy set must be accepted");
+    require(pairs.size() == (64U * 63U) / 2U,
+            "Dense candidate set must contain every unique pair");
+    require(std::is_sorted(pairs.begin(), pairs.end()) &&
+            std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
+            "Dense candidate pairs must be sorted and unique");
+
     for (std::size_t i = 0; i < randomized.size(); ++i) {
         for (std::size_t j = i + 1; j < randomized.size(); ++j) {
             const auto& a = randomized[i].bounds;
