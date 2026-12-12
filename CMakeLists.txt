@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.24)
+project(PIZ VERSION 0.1.0 LANGUAGES CXX)
+
+option(PIZ_BUILD_TESTS "Build PIZ unit tests" ON)
+option(PIZ_ENABLE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(piz_engine
+    src/engine/particle.cpp
+    src/engine/simulation.cpp
+)
+target_include_directories(piz_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(piz_engine PUBLIC cxx_std_20)
+
+if(MSVC)
+    target_compile_options(piz_engine PRIVATE /W4 /permissive-)
+    if(PIZ_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(piz_engine PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(piz_engine PRIVATE -Wall -Wextra -Wpedantic)
+    if(PIZ_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(piz_engine PRIVATE -Werror)
+    endif()
+endif()
+
+if(WIN32)
+    add_executable(piz_desktop WIN32 src/app/winmain.cpp)
+    target_link_libraries(piz_desktop PRIVATE piz_engine user32 gdi32)
+    target_compile_definitions(piz_desktop PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+
+if(PIZ_BUILD_TESTS)
+    enable_testing()
+    add_executable(piz_engine_tests
+        tests/test_main.cpp
+        tests/test_vector2.cpp
+        tests/test_simulation.cpp
+    )
+    target_link_libraries(piz_engine_tests PRIVATE piz_engine)
+    add_test(NAME piz_engine_tests COMMAND piz_engine_tests)
+endif()
