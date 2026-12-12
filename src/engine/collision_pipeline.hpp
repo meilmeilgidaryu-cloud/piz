@@ -3,6 +3,7 @@
 #include "engine/broadphase.hpp"
 #include "engine/collision_response.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -28,7 +29,6 @@ public:
                                  std::size_t max_cells_per_body = 4096) noexcept
         : broadphase_(cell_size, max_cells_per_body) {}
 
-    // Detects AABB contacts in deterministic ID order. Output is cleared on failure.
     [[nodiscard]] bool detect(const std::vector<CollisionBody2D>& bodies,
                               std::vector<CollisionContact2D>& contacts) const {
         contacts.clear();
@@ -50,21 +50,27 @@ public:
         for (const auto& pair : pairs) {
             CollisionManifold2D manifold{};
             if (collide(by_id.at(pair.first)->bounds,
-                        by_id.at(pair.second)->bounds, manifold)) {
+                        by_id.at(pair.second)->bounds, manifold))
                 contacts.push_back({pair.first, pair.second, manifold});
-            }
         }
         return true;
     }
 
-    // Applies sequential impulses to the detected contacts. Bodies are matched by ID.
-    // A zero-iteration request or malformed/missing body reference is rejected.
     [[nodiscard]] bool solve(const std::vector<CollisionBody2D>& bodies,
                              const std::vector<CollisionContact2D>& contacts,
                              std::size_t iterations = 1,
                              double restitution = 0.0,
-                             double friction = 0.5) const {
-        if (iterations == 0) return false;
+                             double friction = 0.5,
+                             double correction_percent = 0.8,
+                             double penetration_slop = 0.01) const {
+        if (iterations == 0 || !std::isfinite(restitution) ||
+            restitution < 0.0 || restitution > 1.0 ||
+            !std::isfinite(friction) || friction < 0.0 ||
+            !std::isfinite(correction_percent) ||
+            correction_percent < 0.0 || correction_percent > 1.0 ||
+            !std::isfinite(penetration_slop) || penetration_slop < 0.0)
+            return false;
+
         std::map<std::uint32_t, RigidBody2D*> by_id;
         for (const auto& entry : bodies) {
             if (entry.body == nullptr || !is_valid(entry.bounds) ||
@@ -78,7 +84,8 @@ public:
                 !contact.manifold.normal.is_finite() ||
                 !contact.manifold.point.is_finite() ||
                 !std::isfinite(contact.manifold.penetration) ||
-                contact.manifold.penetration < 0.0)
+                contact.manifold.penetration < 0.0 ||
+                contact.manifold.normal.length_squared() < 1e-20)
                 return false;
         }
 
@@ -88,6 +95,14 @@ public:
                     *by_id.at(contact.body_a), *by_id.at(contact.body_b),
                     contact.manifold, restitution, friction);
             }
+        }
+        // Correct penetration once after velocity iterations; contact geometry is a
+        // snapshot from detection, so repeated positional passes would over-correct.
+        for (const auto& contact : contacts) {
+            if (!correct_collision_positions(
+                    *by_id.at(contact.body_a), *by_id.at(contact.body_b),
+                    contact.manifold, correction_percent, penetration_slop))
+                return false;
         }
         return true;
     }

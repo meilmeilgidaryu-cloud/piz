@@ -42,4 +42,36 @@ void test_collision_response() {
     if (piz::resolve_collision_impulse(separating_a, separating_b,
                                        piz::CollisionManifold2D{{1.0,0.0},{0.5,0.0},0.0}))
         throw std::runtime_error("Separating bodies must not receive an impulse");
+
+    piz::RigidBody2D correction_a;
+    piz::RigidBody2D correction_b;
+    correction_a.position = {0.0, 0.0};
+    correction_b.position = {0.5, 0.0};
+    const piz::CollisionManifold2D overlap{{1.0, 0.0}, {0.25, 0.0}, 0.5};
+    if (!piz::correct_collision_positions(correction_a, correction_b, overlap, 0.8, 0.01))
+        throw std::runtime_error("Valid penetration correction must succeed");
+    if (!(correction_a.position.x < 0.0 && correction_b.position.x > 0.5))
+        throw std::runtime_error("Penetrating bodies must be separated along the normal");
+    const double corrected_distance = correction_b.position.x - correction_a.position.x;
+    if (corrected_distance <= 0.5)
+        throw std::runtime_error("Position correction must increase body separation");
+
+    piz::RigidBody2D fixed_body;
+    fixed_body.is_static = true;
+    piz::RigidBody2D movable_body;
+    movable_body.position = {0.5, 0.0};
+    if (!piz::correct_collision_positions(fixed_body, movable_body, overlap, 1.0, 0.0))
+        throw std::runtime_error("Static/dynamic correction must succeed");
+    if (fixed_body.position.x != 0.0 || movable_body.position.x <= 0.5)
+        throw std::runtime_error("Static body must remain fixed during correction");
+
+    const auto before_a = correction_a.position;
+    const auto before_b = correction_b.position;
+    if (!piz::correct_collision_positions(correction_a, correction_b, overlap, 0.8, 1.0))
+        throw std::runtime_error("Slop larger than penetration should be a no-op");
+    if (correction_a.position.x != before_a.x || correction_b.position.x != before_b.x)
+        throw std::runtime_error("Penetration slop must prevent jitter-sized corrections");
+
+    if (piz::correct_collision_positions(correction_a, correction_b, overlap, 1.1, 0.0))
+        throw std::runtime_error("Correction percentage above one must be rejected");
 }

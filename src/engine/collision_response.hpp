@@ -29,8 +29,38 @@ namespace piz {
                                     body.angular_velocity * radius.x};
 }
 
+// Applies a bounded inverse-mass-weighted positional correction.
+// The contact normal must point from body a toward body b.
+[[nodiscard]] inline bool correct_collision_positions(
+    RigidBody2D& a, RigidBody2D& b, const CollisionManifold2D& contact,
+    double percent = 0.8, double slop = 0.01) noexcept {
+    if (!contact.normal.is_finite() || !contact.point.is_finite() ||
+        !std::isfinite(contact.penetration) || contact.penetration < 0.0 ||
+        !std::isfinite(percent) || percent < 0.0 || percent > 1.0 ||
+        !std::isfinite(slop) || slop < 0.0 ||
+        !a.position.is_finite() || !b.position.is_finite())
+        return false;
+
+    const double normal_length_sq = contact.normal.length_squared();
+    const double inv_mass_a = inverse_mass(a);
+    const double inv_mass_b = inverse_mass(b);
+    const double total_inv_mass = inv_mass_a + inv_mass_b;
+    if (!std::isfinite(normal_length_sq) || normal_length_sq < 1e-20 ||
+        !std::isfinite(total_inv_mass) || total_inv_mass <= 0.0)
+        return false;
+
+    const double excess_penetration = std::max(contact.penetration - slop, 0.0);
+    if (excess_penetration == 0.0 || percent == 0.0) return true;
+
+    const Vector2 normal = contact.normal / std::sqrt(normal_length_sq);
+    const double magnitude = percent * excess_penetration / total_inv_mass;
+    const Vector2 correction = normal * magnitude;
+    a.position = a.position - correction * inv_mass_a;
+    b.position += correction * inv_mass_b;
+    return a.position.is_finite() && b.position.is_finite();
+}
+
 // Applies a normal impulse and Coulomb friction at the contact point.
-// Returns false for invalid input or when no impulse is required.
 [[nodiscard]] inline bool resolve_collision_impulse(
     RigidBody2D& a, RigidBody2D& b, const CollisionManifold2D& contact,
     double restitution = 0.0, double friction = 0.5) noexcept {
@@ -76,12 +106,11 @@ namespace piz {
     a.angular_velocity -= cross(ra, impulse) * inv_inertia_a;
     b.angular_velocity += cross(rb, impulse) * inv_inertia_b;
 
-    const Vector2 tangent_velocity =
-        (velocity_at_point(b, contact.point) - velocity_at_point(a, contact.point)) -
-        normal * ((velocity_at_point(b, contact.point) -
-                   velocity_at_point(a, contact.point)).x * normal.x +
-                  (velocity_at_point(b, contact.point) -
-                   velocity_at_point(a, contact.point)).y * normal.y);
+    const Vector2 relative_after_normal = velocity_at_point(b, contact.point) -
+                                          velocity_at_point(a, contact.point);
+    const Vector2 tangent_velocity = relative_after_normal -
+        normal * (relative_after_normal.x * normal.x +
+                  relative_after_normal.y * normal.y);
     const double tangent_length_sq = tangent_velocity.length_squared();
     if (tangent_length_sq > 1e-20 && std::isfinite(tangent_length_sq)) {
         const Vector2 tangent = tangent_velocity / std::sqrt(tangent_length_sq);
@@ -91,11 +120,10 @@ namespace piz {
             ra_cross_t * ra_cross_t * inv_inertia_a +
             rb_cross_t * rb_cross_t * inv_inertia_b;
         if (tangent_denominator > 0.0 && std::isfinite(tangent_denominator)) {
-            double jt = -((velocity_at_point(b, contact.point) -
-                           velocity_at_point(a, contact.point)).x * tangent.x +
-                          (velocity_at_point(b, contact.point) -
-                           velocity_at_point(a, contact.point)).y * tangent.y) /
-                         tangent_denominator;
+            const Vector2 relative_velocity_after = velocity_at_point(b, contact.point) -
+                                                    velocity_at_point(a, contact.point);
+            double jt = -(relative_velocity_after.x * tangent.x +
+                          relative_velocity_after.y * tangent.y) / tangent_denominator;
             const double max_friction = j * friction;
             jt = std::clamp(jt, -max_friction, max_friction);
             const Vector2 friction_impulse = tangent * jt;

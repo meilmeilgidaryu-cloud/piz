@@ -27,6 +27,8 @@ void test_collision_pipeline() {
     if (std::abs(left.velocity.x + 1.0) > 1e-12 ||
         std::abs(right.velocity.x - 1.0) > 1e-12)
         throw std::runtime_error("Pipeline impulse response is incorrect");
+    if (!(left.position.x < -0.5 && right.position.x > 0.5))
+        throw std::runtime_error("Pipeline must apply penetration position correction");
 
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},
@@ -42,4 +44,6 @@ void test_collision_pipeline() {
         throw std::runtime_error("Pipeline must reject null body references");
     if (pipeline.solve(bodies, {}, 0))
         throw std::runtime_error("Pipeline must reject zero solver iterations");
+    if (pipeline.solve(bodies, {}, 1, 1.5, 0.0))
+        throw std::runtime_error("Pipeline must reject invalid restitution");
 }
