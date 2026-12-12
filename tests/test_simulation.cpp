@@ -176,6 +176,21 @@ void test_simulation() {
             ", vx0=" + std::to_string(dynamic_results[0].velocity.x) +
             ", vx1=" + std::to_string(dynamic_results[1].velocity.x));
 
+    // Reversing insertion/ID order must not change the physical result.
+    piz::Simulation reversed_dynamic_world(elastic_settings);
+    reversed_dynamic_world.add_rigid_body(dynamic_right, {0.25, 0.25});
+    reversed_dynamic_world.add_rigid_body(dynamic_left, {0.25, 0.25});
+    reversed_dynamic_world.step();
+    const auto& reversed_results = reversed_dynamic_world.rigid_bodies();
+    if (!reversed_dynamic_world.last_collision_step_succeeded() ||
+        std::abs(reversed_results[0].velocity.x - 10.0) > 1e-8 ||
+        std::abs(reversed_results[1].velocity.x + 10.0) > 1e-8 ||
+        reversed_results[0].position.x >= reversed_results[1].position.x)
+        throw std::runtime_error(
+            "Dynamic CCD must be independent of body insertion order; vx0=" +
+            std::to_string(reversed_results[0].velocity.x) +
+            ", vx1=" + std::to_string(reversed_results[1].velocity.x));
+
     // Unequal-mass elastic impact checks impulse distribution and momentum.
     piz::Simulation unequal_mass_world(elastic_settings);
     piz::RigidBody2D light_body;
