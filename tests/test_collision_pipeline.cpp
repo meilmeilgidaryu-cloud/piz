@@ -88,6 +88,9 @@ void test_collision_pipeline() {
     const std::vector<piz::Vector2> sweep_previous_positions{
         wall.position, bullet.position};
     const std::vector<double> sweep_previous_angles{0.0, 0.0};
+    // Model the post-integration state: CCD derives displacement from the
+    // previous and current transforms, not from velocity alone.
+    bullet.position = {5.0, 0.0};
     if (!pipeline.resolve_static_sweeps(sweep_bodies, sweep_previous_bounds,
                                         sweep_previous_positions,
                                         sweep_previous_angles) ||
@@ -110,6 +113,7 @@ void test_collision_pipeline() {
         sweep_reversed_ids[0].bounds, sweep_reversed_ids[1].bounds};
     const std::vector<piz::Vector2> reversed_previous_positions{
         moving_a.position, fixed_b.position};
+    moving_a.position = {5.0, 0.0};
     if (!pipeline.resolve_static_sweeps(sweep_reversed_ids,
                                         reversed_previous_bounds,
                                         reversed_previous_positions,
