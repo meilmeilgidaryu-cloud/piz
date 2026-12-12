@@ -25,6 +25,8 @@ public:
     [[nodiscard]] const std::vector<Particle>& particles() const noexcept { return particles_; }
     [[nodiscard]] const SimulationSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] double simulated_time() const noexcept { return simulated_time_; }
+    [[nodiscard]] double dropped_time_seconds() const noexcept { return dropped_time_seconds_; }
+    [[nodiscard]] std::size_t total_steps() const noexcept { return total_steps_; }
     [[nodiscard]] double interpolation_alpha() const noexcept;
 
 private:
@@ -32,6 +34,8 @@ private:
     std::vector<Particle> particles_;
     double accumulator_{0.0};
     double simulated_time_{0.0};
+    double dropped_time_seconds_{0.0};
+    std::size_t total_steps_{0};
 };
 
 } // namespace piz
