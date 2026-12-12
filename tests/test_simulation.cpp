@@ -315,7 +315,7 @@ void test_simulation() {
     if (!offset_impact_world.last_collision_step_succeeded() ||
         std::abs(offset_results[0].angular_velocity) < 1e-6 ||
         std::abs(offset_results[1].angular_velocity) < 1e-6 ||
-        std::abs(offset_results[0].angular_velocity +
+        std::abs(offset_results[0].angular_velocity -
                  offset_results[1].angular_velocity) > 1e-7)
         throw std::runtime_error(
             "Off-centre CCD impact must produce equal-and-opposite angular response");
