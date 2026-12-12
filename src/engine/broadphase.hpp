@@ -108,10 +108,13 @@ public:
 
 private:
     [[nodiscard]] bool to_cell(double coordinate, std::int64_t& result) const noexcept {
-        const double scaled = std::floor(coordinate / cell_size_);
-        if (!std::isfinite(scaled) ||
-            scaled < static_cast<double>(std::numeric_limits<std::int64_t>::min() + 1) ||
-            scaled > static_cast<double>(std::numeric_limits<std::int64_t>::max() - 1))
+        const long double scaled = std::floor(
+            static_cast<long double>(coordinate) / static_cast<long double>(cell_size_));
+        const long double min_safe =
+            static_cast<long double>(std::numeric_limits<std::int64_t>::min() + 1);
+        const long double max_safe =
+            static_cast<long double>(std::numeric_limits<std::int64_t>::max() - 1);
+        if (!std::isfinite(scaled) || scaled < min_safe || scaled > max_safe)
             return false;
         result = static_cast<std::int64_t>(scaled);
         return true;

@@ -1,5 +1,6 @@
 #include "engine/broadphase.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <vector>
 
