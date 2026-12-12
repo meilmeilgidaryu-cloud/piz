@@ -49,6 +49,71 @@ struct CollisionManifold2D {
            std::isfinite(box.angle_radians);
 }
 
+
+struct SweepHit2D {
+    double time{1.0};
+    Vector2 normal{};
+};
+
+// Sweeps two axis-aligned boxes over one normalized frame interval.
+// Discrete overlap at the start is intentionally left to collide(); this
+// routine reports only a new impact caused by relative translation.
+[[nodiscard]] inline bool sweep_aabb(
+    const Aabb2D& a, const Aabb2D& b,
+    const Vector2& displacement_a, const Vector2& displacement_b,
+    SweepHit2D& hit) noexcept {
+    if (!is_valid(a) || !is_valid(b) ||
+        !displacement_a.is_finite() || !displacement_b.is_finite())
+        return false;
+
+    const double overlap_x = std::min(a.max.x, b.max.x) -
+                             std::max(a.min.x, b.min.x);
+    const double overlap_y = std::min(a.max.y, b.max.y) -
+                             std::max(a.min.y, b.min.y);
+    if (overlap_x >= 0.0 && overlap_y >= 0.0) return false;
+
+    const Vector2 relative = displacement_b - displacement_a;
+    double entry_x = -INFINITY;
+    double exit_x = INFINITY;
+    double entry_y = -INFINITY;
+    double exit_y = INFINITY;
+
+    if (relative.x > 0.0) {
+        entry_x = (a.min.x - b.max.x) / relative.x;
+        exit_x = (a.max.x - b.min.x) / relative.x;
+    } else if (relative.x < 0.0) {
+        entry_x = (a.max.x - b.min.x) / relative.x;
+        exit_x = (a.min.x - b.max.x) / relative.x;
+    } else if (b.max.x < a.min.x || b.min.x > a.max.x) {
+        return false;
+    }
+
+    if (relative.y > 0.0) {
+        entry_y = (a.min.y - b.max.y) / relative.y;
+        exit_y = (a.max.y - b.min.y) / relative.y;
+    } else if (relative.y < 0.0) {
+        entry_y = (a.max.y - b.min.y) / relative.y;
+        exit_y = (a.min.y - b.max.y) / relative.y;
+    } else if (b.max.y < a.min.y || b.min.y > a.max.y) {
+        return false;
+    }
+
+    const double entry_time = std::max(entry_x, entry_y);
+    const double exit_time = std::min(exit_x, exit_y);
+    if (!std::isfinite(entry_time) || !std::isfinite(exit_time) ||
+        entry_time < 0.0 || entry_time > 1.0 || entry_time > exit_time)
+        return false;
+
+    hit.time = entry_time;
+    if (entry_x > entry_y)
+        hit.normal = relative.x > 0.0 ? Vector2{-1.0, 0.0}
+                                      : Vector2{1.0, 0.0};
+    else
+        hit.normal = relative.y > 0.0 ? Vector2{0.0, -1.0}
+                                      : Vector2{0.0, 1.0};
+    return hit.normal.is_finite();
+}
+
 [[nodiscard]] inline bool collide(const CircleShape2D& a,
                                   const CircleShape2D& b,
                                   CollisionManifold2D& manifold) noexcept {

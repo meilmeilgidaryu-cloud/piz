@@ -99,6 +99,35 @@ void test_collision() {
         throw std::runtime_error("Rotated parallel OBB faces must produce two contacts");
     require_finite_obb_manifold(manifold);
 
+
+    // Continuous AABB sweep: a fast body must report a normalized time of impact.
+    piz::SweepHit2D sweep_hit;
+    const piz::Aabb2D sweep_static{{0.0, 0.0}, {1.0, 1.0}};
+    const piz::Aabb2D sweep_moving{{3.0, 0.25}, {4.0, 0.75}};
+    if (!piz::sweep_aabb(sweep_static, sweep_moving, {},
+                         {-4.0, 0.0}, sweep_hit) ||
+        std::abs(sweep_hit.time - 0.5) > 1e-12 ||
+        sweep_hit.normal.x < 0.999 || std::abs(sweep_hit.normal.y) > 1e-12)
+        throw std::runtime_error("Swept AABB must detect fast horizontal impact and normal");
+
+    const piz::Aabb2D sweep_left{{-3.0, 0.0}, {-2.0, 1.0}};
+    const piz::Aabb2D sweep_right{{0.0, 0.0}, {1.0, 1.0}};
+    if (!piz::sweep_aabb(sweep_left, sweep_right, {4.0, 0.0}, {},
+                         sweep_hit) ||
+        std::abs(sweep_hit.time - 0.5) > 1e-12 ||
+        sweep_hit.normal.x >= -0.999)
+        throw std::runtime_error("Swept AABB must account for motion of the first body");
+
+    const piz::Aabb2D sweep_miss{{3.0, 3.0}, {4.0, 4.0}};
+    if (piz::sweep_aabb(sweep_static, sweep_miss, {}, {-4.0, 0.0}, sweep_hit))
+        throw std::runtime_error("Swept AABB must reject paths that miss on the other axis");
+    if (piz::sweep_aabb(box_a, box_b, {}, {}, sweep_hit))
+        throw std::runtime_error("Swept AABB must leave initial overlap to discrete collision");
+    if (piz::sweep_aabb(sweep_static, sweep_moving,
+                        {std::numeric_limits<double>::infinity(), 0.0},
+                        {}, sweep_hit))
+        throw std::runtime_error("Swept AABB must reject non-finite displacement");
+
     const piz::OrientedBox2D invalid_obb{{0.0, 0.0}, {0.0, 1.0}, 0.0};
     if (piz::collide(invalid_obb, obb_a, manifold))
         throw std::runtime_error("Invalid OBB extents must be rejected");
