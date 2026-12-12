@@ -115,6 +115,24 @@ void test_simulation() {
             throw std::runtime_error("Stacked rigid bodies must not collapse through one another");
     }
 
+
+    // End-to-end high-speed body must not tunnel through a static wall.
+    piz::Simulation fast_world({1.0, {0.0, 0.0}, 1});
+    piz::RigidBody2D fast_wall;
+    fast_wall.position = {0.0, 0.0};
+    fast_wall.is_static = true;
+    fast_world.add_rigid_body(fast_wall, {0.5, 1.0});
+    piz::RigidBody2D fast_box;
+    fast_box.position = {-5.0, 0.0};
+    fast_box.velocity = {10.0, 0.0};
+    fast_world.add_rigid_body(fast_box, {0.25, 0.25});
+    fast_world.step();
+    if (!fast_world.last_collision_step_succeeded() ||
+        fast_world.rigid_bodies()[1].position.x > -0.749 ||
+        fast_world.rigid_bodies()[1].position.x < -0.751 ||
+        std::abs(fast_world.rigid_bodies()[1].velocity.x) > 1e-12)
+        throw std::runtime_error("Simulation CCD must prevent a fast body tunneling through a static wall");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});

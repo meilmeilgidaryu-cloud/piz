@@ -71,6 +71,53 @@ void test_collision_pipeline() {
         contacts.front().manifold.point_count != 2)
         throw std::runtime_error("OBB narrowphase must produce a two-point manifold for parallel face overlap");
 
+
+    // A fast dynamic AABB crossing a static obstacle must be rewound to TOI.
+    piz::RigidBody2D wall;
+    wall.position = {0.0, 0.0};
+    wall.is_static = true;
+    piz::RigidBody2D bullet;
+    bullet.position = {-5.0, 0.0};
+    bullet.velocity = {10.0, 0.0};
+    const std::vector<piz::CollisionBody2D> sweep_bodies{
+        {1, {{-0.5, -1.0}, {0.5, 1.0}}, &wall, {0.5, 1.0}, 0.0},
+        {2, {{-5.25, -0.25}, {-4.75, 0.25}}, &bullet, {0.25, 0.25}, 0.0}
+    };
+    const std::vector<piz::Aabb2D> sweep_previous_bounds{
+        sweep_bodies[0].bounds, sweep_bodies[1].bounds};
+    const std::vector<piz::Vector2> sweep_previous_positions{
+        wall.position, bullet.position};
+    const std::vector<double> sweep_previous_angles{0.0, 0.0};
+    if (!pipeline.resolve_static_sweeps(sweep_bodies, sweep_previous_bounds,
+                                        sweep_previous_positions,
+                                        sweep_previous_angles) ||
+        bullet.position.x > -0.749 || bullet.position.x < -0.751 ||
+        std::abs(bullet.velocity.x) > 1e-12)
+        throw std::runtime_error("Static CCD must stop a fast body at the time of impact");
+
+    // Moving the first (lower-ID) body must apply the same ordered normal impulse.
+    piz::RigidBody2D moving_a;
+    moving_a.position = {-5.0, 0.0};
+    moving_a.velocity = {10.0, 0.0};
+    piz::RigidBody2D fixed_b;
+    fixed_b.position = {0.0, 0.0};
+    fixed_b.is_static = true;
+    const std::vector<piz::CollisionBody2D> sweep_reversed_ids{
+        {1, {{-5.25, -0.25}, {-4.75, 0.25}}, &moving_a, {0.25, 0.25}, 0.0},
+        {2, {{-0.5, -1.0}, {0.5, 1.0}}, &fixed_b, {0.5, 1.0}, 0.0}
+    };
+    const std::vector<piz::Aabb2D> reversed_previous_bounds{
+        sweep_reversed_ids[0].bounds, sweep_reversed_ids[1].bounds};
+    const std::vector<piz::Vector2> reversed_previous_positions{
+        moving_a.position, fixed_b.position};
+    if (!pipeline.resolve_static_sweeps(sweep_reversed_ids,
+                                        reversed_previous_bounds,
+                                        reversed_previous_positions,
+                                        sweep_previous_angles) ||
+        moving_a.position.x > -0.749 || moving_a.position.x < -0.751 ||
+        std::abs(moving_a.velocity.x) > 1e-12)
+        throw std::runtime_error("Static CCD must preserve impulse direction when the moving body has the lower ID");
+
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},
         {1, {{0.5, 0.5}, {1.5, 1.5}}, &right}
