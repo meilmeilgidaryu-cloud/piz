@@ -1,56 +1,265 @@
 #include "engine/simulation.hpp"
 
 #include <windows.h>
+
+#include <algorithm>
 #include <string>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"PIZPhysicsWorkbench";
+constexpr int kTimerId = 1;
+constexpr int kPanelWidth = 252;
+constexpr int kButtonWidth = 204;
+constexpr int kButtonHeight = 34;
+constexpr int kButtonGap = 12;
+constexpr int kStartButton = 1001;
+constexpr int kStepButton = 1002;
+constexpr int kResetButton = 1003;
+constexpr int kSpawnButton = 1004;
+
 piz::Simulation g_simulation;
+bool g_running = true;
+HWND g_start_button = nullptr;
+HWND g_step_button = nullptr;
+HWND g_reset_button = nullptr;
+HWND g_spawn_button = nullptr;
+
+void seed_scene() {
+    g_simulation.clear();
+    for (int i = 0; i < 36; ++i) {
+        piz::Particle particle;
+        particle.position = {static_cast<double>(i % 9) * 0.72 - 2.88,
+                             7.0 + static_cast<double>(i / 9) * 0.72};
+        particle.velocity = {(static_cast<double>(i % 5) - 2.0) * 0.12, 0.0};
+        g_simulation.add_particle(particle);
+    }
+}
+
+void add_particles(std::size_t count) {
+    const std::size_t base = g_simulation.particles().size();
+    for (std::size_t i = 0; i < count; ++i) {
+        piz::Particle particle;
+        particle.position = {static_cast<double>((base + i) % 17) * 0.38 - 3.04,
+                             8.0 + static_cast<double>((base + i) / 17) * 0.42};
+        particle.velocity = {(static_cast<double>((base + i) % 7) - 3.0) * 0.08, 0.0};
+        g_simulation.add_particle(particle);
+    }
+}
+
+void set_button_font(HWND control) {
+    if (control)
+        SendMessageW(control, WM_SETFONT,
+                     reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+}
+
+void layout_controls(HWND window) {
+    RECT client{};
+    GetClientRect(window, &client);
+    const int x = 24;
+    int y = 116;
+    const int width = std::max(120, std::min(kButtonWidth, kPanelWidth - 48));
+    for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button}) {
+        if (control) {
+            MoveWindow(control, x, y, width, kButtonHeight, TRUE);
+            y += kButtonHeight + kButtonGap;
+        }
+    }
+}
+
+void draw_text(HDC dc, int x, int y, const std::wstring& value,
+               COLORREF color, int size = 16, bool bold = false) {
+    LOGFONTW font{};
+    font.lfHeight = -size;
+    font.lfWeight = bold ? FW_BOLD : FW_NORMAL;
+    font.lfQuality = CLEARTYPE_QUALITY;
+    wcscpy_s(font.lfFaceName, L"Segoe UI");
+    HFONT handle = CreateFontIndirectW(&font);
+    HGDIOBJ previous = SelectObject(dc, handle);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, color);
+    TextOutW(dc, x, y, value.c_str(), static_cast<int>(value.size()));
+    SelectObject(dc, previous);
+    DeleteObject(handle);
+}
+
+void fill_rect(HDC dc, const RECT& rect, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+}
+
+void paint_workbench(HDC dc, const RECT& area) {
+    fill_rect(dc, area, RGB(15, 20, 30));
+    fill_rect(dc, RECT{0, 0, area.right, 68}, RGB(23, 31, 45));
+    draw_text(dc, 24, 15, L"PIZ", RGB(105, 190, 255), 25, true);
+    draw_text(dc, 82, 23, L"PHYSICS WORKBENCH", RGB(232, 239, 248), 16, true);
+    draw_text(dc, std::max(360, area.right - 230), 25,
+              L"CPU REFERENCE  |  120 Hz", RGB(145, 164, 188), 12, true);
+
+    fill_rect(dc, RECT{0, 68, kPanelWidth, area.bottom}, RGB(25, 33, 47));
+    draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
+    draw_text(dc, 24, 300, L"STATUS", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 324, g_running ? L"RUNNING" : L"PAUSED",
+              g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 17, true);
+    draw_text(dc, 24, 368, L"PARTICLES", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 390, std::to_wstring(g_simulation.particles().size()),
+              RGB(235, 241, 250), 20, true);
+    draw_text(dc, 24, 432, L"SIMULATED TIME", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 454, std::to_wstring(g_simulation.simulated_time()) + L" s",
+              RGB(235, 241, 250), 16, true);
+    draw_text(dc, 24, 496, L"FIXED STEP", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 518, L"1 / 120 s", RGB(235, 241, 250), 15, true);
+    draw_text(dc, 24, area.bottom - 58, L"5th-gen Core i3 target", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, area.bottom - 38, L"CPU-only mode supported", RGB(128, 157, 190), 11);
+
+    RECT viewport{kPanelWidth + 1, 69, area.right - 18, area.bottom - 18};
+    fill_rect(dc, viewport, RGB(10, 15, 23));
+    HBRUSH border = CreateSolidBrush(RGB(48, 62, 82));
+    FrameRect(dc, &viewport, border);
+    DeleteObject(border);
+    draw_text(dc, viewport.left + 20, viewport.top + 16,
+              L"PARTICLE VIEW", RGB(155, 178, 207), 12, true);
+
+    const int view_width = viewport.right - viewport.left;
+    const int view_height = viewport.bottom - viewport.top;
+    const int center_x = viewport.left + view_width / 2;
+    const int center_y = viewport.bottom - 54;
+    constexpr double scale = 32.0;
+
+    HPEN grid_pen = CreatePen(PS_SOLID, 1, RGB(28, 39, 54));
+    HGDIOBJ old_pen = SelectObject(dc, grid_pen);
+    for (int x = center_x % 64; x < viewport.right; x += 64) {
+        MoveToEx(dc, x, viewport.top + 42, nullptr);
+        LineTo(dc, x, viewport.bottom);
+    }
+    for (int y = center_y % 64; y > viewport.top + 42; y -= 64) {
+        MoveToEx(dc, viewport.left, y, nullptr);
+        LineTo(dc, viewport.right, y);
+    }
+    SelectObject(dc, old_pen);
+    DeleteObject(grid_pen);
+
+    HPEN axis_pen = CreatePen(PS_SOLID, 1, RGB(67, 84, 108));
+    old_pen = SelectObject(dc, axis_pen);
+    MoveToEx(dc, center_x, viewport.top + 42, nullptr);
+    LineTo(dc, center_x, viewport.bottom);
+    MoveToEx(dc, viewport.left, center_y, nullptr);
+    LineTo(dc, viewport.right, center_y);
+    SelectObject(dc, old_pen);
+    DeleteObject(axis_pen);
+
+    const int saved = SaveDC(dc);
+    IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
+                      viewport.right - 1, viewport.bottom - 1);
+    HBRUSH particle_brush = CreateSolidBrush(RGB(70, 174, 255));
+    HBRUSH old_brush = static_cast<HBRUSH>(SelectObject(dc, particle_brush));
+    HPEN particle_pen = CreatePen(PS_SOLID, 1, RGB(155, 215, 255));
+    old_pen = SelectObject(dc, particle_pen);
+    for (const auto& particle : g_simulation.particles()) {
+        const int x = center_x + static_cast<int>(particle.position.x * scale);
+        const int y = center_y - static_cast<int>(particle.position.y * scale);
+        Ellipse(dc, x - 5, y - 5, x + 5, y + 5);
+    }
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(particle_pen);
+    DeleteObject(particle_brush);
+    RestoreDC(dc, saved);
+
+    draw_text(dc, viewport.left + 20, viewport.bottom - 30,
+              L"Gravity: (0, -9.80665 m/s^2)    |    Space: Play / Pause",
+              RGB(112, 135, 163), 11);
+}
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_CREATE:
-        g_simulation.add_particle();
-        SetTimer(window, 1, 16, nullptr);
+        seed_scene();
+        g_start_button = CreateWindowExW(0, L"BUTTON", L"Pause simulation",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartButton)), nullptr, nullptr);
+        g_step_button = CreateWindowExW(0, L"BUTTON", L"Step once",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStepButton)), nullptr, nullptr);
+        g_reset_button = CreateWindowExW(0, L"BUTTON", L"Reset scene",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kResetButton)), nullptr, nullptr);
+        g_spawn_button = CreateWindowExW(0, L"BUTTON", L"Add 100 particles",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSpawnButton)), nullptr, nullptr);
+        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button})
+            set_button_font(control);
+        layout_controls(window);
+        SetTimer(window, kTimerId, 16, nullptr);
         return 0;
-    case WM_TIMER:
-        g_simulation.advance(1.0 / 60.0);
+    case WM_SIZE:
+        layout_controls(window);
         InvalidateRect(window, nullptr, FALSE);
         return 0;
+    case WM_COMMAND:
+        switch (LOWORD(wparam)) {
+        case kStartButton:
+            g_running = !g_running;
+            SetWindowTextW(g_start_button, g_running ? L"Pause simulation" : L"Resume simulation");
+            break;
+        case kStepButton:
+            g_simulation.step();
+            break;
+        case kResetButton:
+            seed_scene();
+            break;
+        case kSpawnButton:
+            add_particles(100);
+            break;
+        default:
+            return 0;
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    case WM_KEYDOWN:
+        if (wparam == VK_SPACE) {
+            g_running = !g_running;
+            SetWindowTextW(g_start_button, g_running ? L"Pause simulation" : L"Resume simulation");
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+        break;
+    case WM_TIMER:
+        if (g_running) {
+            g_simulation.advance(1.0 / 60.0);
+            InvalidateRect(window, nullptr, FALSE);
+        }
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT paint{};
-        HDC dc = BeginPaint(window, &paint);
+        HDC target = BeginPaint(window, &paint);
         RECT area{};
         GetClientRect(window, &area);
-        FillRect(dc, &area, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(35, 45, 60));
-        const std::wstring heading = L"PIZ  |  Integrated Physics Workbench";
-        TextOutW(dc, 24, 22, heading.c_str(), static_cast<int>(heading.size()));
-        const auto& particles = g_simulation.particles();
-        if (!particles.empty()) {
-            const int x = area.right / 2 + static_cast<int>(particles.front().position.x * 20.0);
-            const int y = area.bottom / 2 - static_cast<int>(particles.front().position.y * 20.0);
-            HBRUSH brush = CreateSolidBrush(RGB(30, 125, 210));
-            HBRUSH old = static_cast<HBRUSH>(SelectObject(dc, brush));
-            Ellipse(dc, x - 8, y - 8, x + 8, y + 8);
-            SelectObject(dc, old);
-            DeleteObject(brush);
-        }
-        const std::wstring status = L"Foundation build  |  Fixed-step particle + gravity simulation";
-        TextOutW(dc, 24, 52, status.c_str(), static_cast<int>(status.size()));
+        const int width = std::max(1, area.right);
+        const int height = std::max(1, area.bottom);
+        HDC buffer = CreateCompatibleDC(target);
+        HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
+        HGDIOBJ old_bitmap = SelectObject(buffer, bitmap);
+        paint_workbench(buffer, area);
+        BitBlt(target, 0, 0, width, height, buffer, 0, 0, SRCCOPY);
+        SelectObject(buffer, old_bitmap);
+        DeleteObject(bitmap);
+        DeleteDC(buffer);
         EndPaint(window, &paint);
         return 0;
     }
     case WM_DESTROY:
-        KillTimer(window, 1);
+        KillTimer(window, kTimerId);
         PostQuitMessage(0);
         return 0;
     default:
         return DefWindowProcW(window, message, wparam, lparam);
     }
+    return DefWindowProcW(window, message, wparam, lparam);
 }
-}
+} // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     WNDCLASSEXW window_class{};
@@ -63,7 +272,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     if (!RegisterClassExW(&window_class)) return 1;
 
     HWND window = CreateWindowExW(0, kWindowClass, L"PIZ Physics Workbench",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
         nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
     ShowWindow(window, show_command);

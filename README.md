@@ -1,6 +1,6 @@
 # PIZ — Integrated Physics Simulation Engine
 
-PIZ is a Windows-first physics workbench built around a deterministic CPU reference solver, optional GPU acceleration, independently testable modules, and a lightweight desktop GUI.
+PIZ is a Windows-first physics workbench built around a deterministic CPU reference solver, optional GPU acceleration, independently testable modules, and a native desktop GUI.
 
 ## Primary hardware target
 - CPU: 5th-generation Intel Core i3 (Broadwell-class, including low-power dual-core models)
@@ -10,9 +10,10 @@ PIZ is a Windows-first physics workbench built around a deterministic CPU refere
 CPU-only operation is mandatory. GPU acceleration is optional.
 
 ## Current foundation
-- C++20 / CMake and a native Win32 desktop shell
+- C++20 / CMake and a native Win32 desktop workbench
 - Fixed-step simulation clock, particles and rigid bodies
 - Uniform-grid broadphase, AABB narrowphase, sequential impulses and penetration correction
+- Interactive particle scene with play/pause, single-step, reset and particle spawning
 - Unit and integration tests
 - GitHub-hosted Windows x64 Actions build and artifacts
 
@@ -27,7 +28,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Performance benchmark
-Run `piz_engine_benchmarks.exe` after building. It prints CSV timings for uniform-grid broadphase and particle integration at 100, 1,000 and 5,000 objects. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile.
+Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for sparse and dense uniform-grid broadphase scenarios and particle integration at 100, 1,000 and 5,000 objects. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile.
 
 ## CI
 All automated builds and tests use GitHub-hosted Windows runners. Self-hosted runners are not used.
