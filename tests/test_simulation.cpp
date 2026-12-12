@@ -176,6 +176,34 @@ void test_simulation() {
             ", vx0=" + std::to_string(dynamic_results[0].velocity.x) +
             ", vx1=" + std::to_string(dynamic_results[1].velocity.x));
 
+    // Unequal-mass elastic impact checks impulse distribution and momentum.
+    piz::Simulation unequal_mass_world(elastic_settings);
+    piz::RigidBody2D light_body;
+    light_body.position = {-5.0, 0.0};
+    light_body.velocity = {10.0, 0.0};
+    light_body.mass = 1.0;
+    piz::RigidBody2D heavy_body;
+    heavy_body.position = {5.0, 0.0};
+    heavy_body.velocity = {-10.0, 0.0};
+    heavy_body.mass = 3.0;
+    unequal_mass_world.add_rigid_body(light_body, {0.25, 0.25});
+    unequal_mass_world.add_rigid_body(heavy_body, {0.25, 0.25});
+    unequal_mass_world.step();
+    const auto& unequal_results = unequal_mass_world.rigid_bodies();
+    const double initial_momentum = 1.0 * 10.0 + 3.0 * -10.0;
+    const double final_momentum =
+        unequal_results[0].mass * unequal_results[0].velocity.x +
+        unequal_results[1].mass * unequal_results[1].velocity.x;
+    if (!unequal_mass_world.last_collision_step_succeeded() ||
+        std::abs(unequal_results[0].velocity.x + 20.0) > 1e-7 ||
+        std::abs(unequal_results[1].velocity.x) > 1e-7 ||
+        std::abs(final_momentum - initial_momentum) > 1e-7)
+        throw std::runtime_error(
+            "Unequal-mass elastic CCD must distribute impulse and conserve momentum; "
+            "vx0=" + std::to_string(unequal_results[0].velocity.x) +
+            ", vx1=" + std::to_string(unequal_results[1].velocity.x) +
+            ", p=" + std::to_string(final_momentum));
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
