@@ -102,6 +102,8 @@ void test_broadphase() {
             std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
             "Dense candidate pairs must be sorted and unique");
 
+    require(randomized_grid.compute_pairs(randomized, pairs),
+            "Randomized proxy set must remain accepted after dense test");
     for (std::size_t i = 0; i < randomized.size(); ++i) {
         for (std::size_t j = i + 1; j < randomized.size(); ++j) {
             const auto& a = randomized[i].bounds;
