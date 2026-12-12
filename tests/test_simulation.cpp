@@ -299,6 +299,27 @@ void test_simulation() {
         throw std::runtime_error(
             "Time-ordered chain CCD must preserve momentum and insertion-order independence");
 
+
+    // An off-centre CCD impact must transfer angular momentum as well as
+    // linear momentum. The contact point is reconstructed from the impact AABBs.
+    piz::Simulation offset_impact_world(elastic_settings);
+    piz::RigidBody2D offset_left;
+    offset_left.position = {-5.0, 0.0};
+    offset_left.velocity = {10.0, 0.0};
+    piz::RigidBody2D offset_right;
+    offset_right.position = {0.0, 0.3};
+    offset_impact_world.add_rigid_body(offset_left, {0.25, 0.25});
+    offset_impact_world.add_rigid_body(offset_right, {0.25, 0.25});
+    offset_impact_world.step();
+    const auto& offset_results = offset_impact_world.rigid_bodies();
+    if (!offset_impact_world.last_collision_step_succeeded() ||
+        std::abs(offset_results[0].angular_velocity) < 1e-6 ||
+        std::abs(offset_results[1].angular_velocity) < 1e-6 ||
+        std::abs(offset_results[0].angular_velocity +
+                 offset_results[1].angular_velocity) > 1e-7)
+        throw std::runtime_error(
+            "Off-centre CCD impact must produce equal-and-opposite angular response");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});

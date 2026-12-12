@@ -518,18 +518,37 @@ public:
 
             auto& a = *bodies[hit_a].body;
             auto& b = *bodies[hit_b].body;
+            const Aabb2D impact_a = bounds_at(hit_a);
+            const Aabb2D impact_b = bounds_at(hit_b);
+            const Vector2 contact_point{
+                (std::max(impact_a.min.x, impact_b.min.x) +
+                 std::min(impact_a.max.x, impact_b.max.x)) * 0.5,
+                (std::max(impact_a.min.y, impact_b.min.y) +
+                 std::min(impact_a.max.y, impact_b.max.y)) * 0.5};
             const double inv_a = inverse_mass(a);
             const double inv_b = inverse_mass(b);
-            const double denominator = inv_a + inv_b;
+            const double inv_i_a = inverse_inertia(a);
+            const double inv_i_b = inverse_inertia(b);
+            const Vector2 ra = contact_point - a.position;
+            const Vector2 rb = contact_point - b.position;
+            const double ra_n = cross(ra, hit_normal);
+            const double rb_n = cross(rb, hit_normal);
+            const double denominator = inv_a + inv_b +
+                ra_n * ra_n * inv_i_a + rb_n * rb_n * inv_i_b;
+            const Vector2 relative_velocity =
+                velocity_at_point(b, contact_point) -
+                velocity_at_point(a, contact_point);
             const double relative_speed =
-                (b.velocity.x - a.velocity.x) * hit_normal.x +
-                (b.velocity.y - a.velocity.y) * hit_normal.y;
+                relative_velocity.x * hit_normal.x +
+                relative_velocity.y * hit_normal.y;
             if (relative_speed < 0.0 && denominator > 0.0) {
                 const double magnitude =
                     -(1.0 + restitution) * relative_speed / denominator;
                 const Vector2 impulse = hit_normal * magnitude;
                 a.velocity = a.velocity - impulse * inv_a;
                 b.velocity += impulse * inv_b;
+                a.angular_velocity -= cross(ra, impulse) * inv_i_a;
+                b.angular_velocity += cross(rb, impulse) * inv_i_b;
             }
             if (!a.position.is_finite() || !b.position.is_finite() ||
                 !a.velocity.is_finite() || !b.velocity.is_finite())
