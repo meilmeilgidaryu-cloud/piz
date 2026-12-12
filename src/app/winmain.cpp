@@ -5,6 +5,7 @@
 
 #include <string>
 #include <cmath>
+#include <algorithm>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"PIZPhysicsWorkbench";
@@ -28,6 +29,9 @@ HWND g_spawn_button = nullptr;
 HWND g_add_body_button = nullptr;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
+UINT g_dpi = 96;
+int ui_scale(int value) { return MulDiv(value, static_cast<int>(g_dpi), 96); }
+int panel_width() { return ui_scale(kPanelWidth); }
 piz::Vector2 g_camera_center{0.0, 0.0};
 double g_zoom = 32.0;
 bool g_panning = false;
@@ -36,7 +40,7 @@ POINT g_last_pan_point{};
 RECT simulation_viewport(HWND window) {
     RECT client{};
     GetClientRect(window, &client);
-    return RECT{kPanelWidth + 1, 69, client.right - 18, client.bottom - 18};
+    return RECT{panel_width() + ui_scale(1), ui_scale(69), client.right - ui_scale(18), client.bottom - ui_scale(18)};
 }
 
 void camera_screen_origin(const RECT& viewport, double& x, double& y) {
@@ -94,15 +98,15 @@ void set_button_font(HWND control) {
 void layout_controls(HWND window) {
     RECT client{};
     GetClientRect(window, &client);
-    const int x = 24;
-    int y = 116;
-    const int available_width = kPanelWidth - 48;
-    const int button_width = available_width < kButtonWidth ? available_width : kButtonWidth;
-    const int width = button_width > 120 ? button_width : 120;
+    const int x = ui_scale(24);
+    int y = ui_scale(116);
+    const int available_width = panel_width() - ui_scale(48);
+    const int button_width = available_width < ui_scale(kButtonWidth) ? available_width : ui_scale(kButtonWidth);
+    const int width = button_width > ui_scale(120) ? button_width : ui_scale(120);
     for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button}) {
         if (control) {
-            MoveWindow(control, x, y, width, kButtonHeight, TRUE);
-            y += kButtonHeight + kButtonGap;
+            MoveWindow(control, x, y, width, ui_scale(kButtonHeight), TRUE);
+            y += ui_scale(kButtonHeight + kButtonGap);
         }
     }
 }
@@ -110,7 +114,7 @@ void layout_controls(HWND window) {
 void draw_text(HDC dc, int x, int y, const std::wstring& value,
                COLORREF color, int size = 16, bool bold = false) {
     LOGFONTW font{};
-    font.lfHeight = -size;
+    font.lfHeight = -ui_scale(size);
     font.lfWeight = bold ? FW_BOLD : FW_NORMAL;
     font.lfQuality = CLEARTYPE_QUALITY;
     wcscpy_s(font.lfFaceName, L"Segoe UI");
@@ -129,7 +133,7 @@ void fill_rect(HDC dc, const RECT& rect, COLORREF color) {
     DeleteObject(brush);
 }
 
-void paint_workbench(HDC dc, const RECT& area) {
+void paint_workbench(HDC dc, const RECT& area, HWND window) {
     fill_rect(dc, area, RGB(15, 20, 30));
     fill_rect(dc, RECT{0, 0, area.right, 68}, RGB(23, 31, 45));
     draw_text(dc, 24, 15, L"PIZ", RGB(105, 190, 255), 25, true);
@@ -138,7 +142,7 @@ void paint_workbench(HDC dc, const RECT& area) {
     draw_text(dc, header_status_x, 25,
               L"CPU REFERENCE  |  120 Hz", RGB(145, 164, 188), 12, true);
 
-    fill_rect(dc, RECT{0, 68, kPanelWidth, area.bottom}, RGB(25, 33, 47));
+    fill_rect(dc, RECT{0, ui_scale(68), panel_width(), area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
     draw_text(dc, 24, 270, L"RIGID BODIES", RGB(128, 157, 190), 11, true);
     draw_text(dc, 24, 288, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 18, true);
@@ -172,7 +176,7 @@ void paint_workbench(HDC dc, const RECT& area) {
     draw_text(dc, 24, area.bottom - 58, L"5th-gen Core i3 target", RGB(128, 157, 190), 11);
     draw_text(dc, 24, area.bottom - 38, L"CPU-only mode supported", RGB(128, 157, 190), 11);
 
-    RECT viewport{kPanelWidth + 1, 69, area.right - 18, area.bottom - 18};
+    RECT viewport{panel_width() + ui_scale(1), ui_scale(69), area.right - ui_scale(18), area.bottom - ui_scale(18)};
     fill_rect(dc, viewport, RGB(10, 15, 23));
     HBRUSH border = CreateSolidBrush(RGB(48, 62, 82));
     FrameRect(dc, &viewport, border);
@@ -329,6 +333,22 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         layout_controls(window);
         InvalidateRect(window, nullptr, FALSE);
         return 0;
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+        limits->ptMinTrackSize.x = ui_scale(1000);
+        limits->ptMinTrackSize.y = ui_scale(700);
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        g_dpi = HIWORD(wparam);
+        const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+        SetWindowPos(window, nullptr, suggested->left, suggested->top,
+                     suggested->right - suggested->left, suggested->bottom - suggested->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        layout_controls(window);
+        InvalidateRect(window, nullptr, TRUE);
+        return 0;
+    }
     case WM_COMMAND:
         switch (LOWORD(wparam)) {
         case kStartButton:
@@ -462,7 +482,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         HDC buffer = CreateCompatibleDC(target);
         HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
         HGDIOBJ old_bitmap = SelectObject(buffer, bitmap);
-        paint_workbench(buffer, area);
+        paint_workbench(buffer, area, window);
         BitBlt(target, 0, 0, width, height, buffer, 0, 0, SRCCOPY);
         SelectObject(buffer, old_bitmap);
         DeleteObject(bitmap);
@@ -482,6 +502,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
+    using SetDpiContextFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+    if (HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
+        auto set_dpi = reinterpret_cast<SetDpiContextFn>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        if (set_dpi) set_dpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        else SetProcessDPIAware();
+    }
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);
     window_class.lpfnWndProc = window_proc;
@@ -495,6 +521,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
         nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
+    g_dpi = GetDpiForWindow(window);
     ShowWindow(window, show_command);
     UpdateWindow(window);
 
