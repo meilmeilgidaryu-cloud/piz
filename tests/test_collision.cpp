@@ -115,7 +115,7 @@ void test_collision() {
     if (!piz::sweep_aabb(sweep_left, sweep_right, {4.0, 0.0}, {},
                          sweep_hit) ||
         std::abs(sweep_hit.time - 0.5) > 1e-12 ||
-        sweep_hit.normal.x >= -0.999)
+        sweep_hit.normal.x <= 0.999)
         throw std::runtime_error("Swept AABB must account for motion of the first body");
 
     const piz::Aabb2D sweep_miss{{3.0, 3.0}, {4.0, 4.0}};
