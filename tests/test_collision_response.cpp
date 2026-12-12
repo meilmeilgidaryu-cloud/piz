@@ -17,6 +17,23 @@ void test_collision_response() {
         std::abs(b.velocity.x - 1.0) > 1e-12)
         throw std::runtime_error("Elastic equal-mass collision must exchange velocities");
 
+    // Coulomb friction must reduce tangential slip without exceeding mu * normal impulse.
+    piz::RigidBody2D friction_a;
+    piz::RigidBody2D friction_b;
+    friction_a.position = {-0.5, 0.0};
+    friction_b.position = {0.5, 0.0};
+    friction_a.velocity = {1.0, 1.0};
+    friction_b.velocity = {-1.0, -1.0};
+    const piz::CollisionManifold2D friction_contact{{1.0, 0.0}, {0.0, 0.0}, 0.0};
+    if (!piz::resolve_collision_impulse(
+            friction_a, friction_b, friction_contact, 0.0, 0.25))
+        throw std::runtime_error("Frictional contact should resolve approaching bodies");
+    const double tangential_slip = std::abs(friction_b.velocity.y - friction_a.velocity.y);
+    if (!(tangential_slip < 2.0 && tangential_slip > 0.9))
+        throw std::runtime_error("Coulomb friction must reduce slip within its impulse limit");
+    if (!friction_a.velocity.is_finite() || !friction_b.velocity.is_finite())
+        throw std::runtime_error("Friction response must preserve finite velocities");
+
     piz::RigidBody2D wall;
     wall.is_static = true;
     piz::RigidBody2D moving;
@@ -33,6 +50,8 @@ void test_collision_response() {
     piz::CollisionManifold2D invalid_contact{{0.0, 0.0}, {}, 0.0};
     if (piz::resolve_collision_impulse(invalid_a, invalid_b, invalid_contact))
         throw std::runtime_error("Zero collision normal must be rejected");
+    if (piz::resolve_collision_impulse(invalid_a, invalid_b, contact, 0.0, -0.1))
+        throw std::runtime_error("Negative friction coefficient must be rejected");
 
     piz::RigidBody2D separating_a;
     piz::RigidBody2D separating_b;
