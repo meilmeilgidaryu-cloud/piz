@@ -87,30 +87,31 @@ void test_simulation() {
         throw std::runtime_error("Resting box must settle near the floor without persistent vertical jitter");
 
     // Stress a small vertical stack to catch long-run penetration and state blow-up.
+    // Store indices rather than pointers: adding bodies may reallocate the backing vector.
     piz::Simulation stack_world;
     piz::RigidBody2D stack_floor;
     stack_floor.position = {0.0, 0.0};
     stack_floor.is_static = true;
     stack_world.add_rigid_body(stack_floor, {5.0, 0.5});
-    std::vector<piz::RigidBody2D*> stack_boxes;
     for (int i = 0; i < 3; ++i) {
         piz::RigidBody2D stack_box;
         stack_box.position = {0.0, 1.0 + static_cast<double>(i)};
-        stack_boxes.push_back(&stack_world.add_rigid_body(stack_box, {0.5, 0.5}));
+        stack_world.add_rigid_body(stack_box, {0.5, 0.5});
     }
     for (int step = 0; step < 900; ++step) {
         stack_world.step();
         if (!stack_world.last_collision_step_succeeded())
             throw std::runtime_error("Stacked rigid-body simulation must remain valid");
     }
-    for (std::size_t i = 0; i < stack_boxes.size(); ++i) {
-        const auto& body = *stack_boxes[i];
+    const auto& stacked_bodies = stack_world.rigid_bodies();
+    for (std::size_t i = 1; i < stacked_bodies.size(); ++i) {
+        const auto& body = stacked_bodies[i];
         if (!body.position.is_finite() || !body.velocity.is_finite() ||
             !std::isfinite(body.angle_radians) || !std::isfinite(body.angular_velocity))
             throw std::runtime_error("Stacked rigid-body state must remain finite");
         if (body.position.y < 0.8 || body.position.y > 5.0)
             throw std::runtime_error("Stacked rigid bodies must remain within stable vertical bounds");
-        if (i > 0 && body.position.y < stack_boxes[i - 1]->position.y + 0.75)
+        if (i > 1 && body.position.y < stacked_bodies[i - 1].position.y + 0.75)
             throw std::runtime_error("Stacked rigid bodies must not collapse through one another");
     }
 
