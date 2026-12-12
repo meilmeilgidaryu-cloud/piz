@@ -28,6 +28,27 @@ HWND g_spawn_button = nullptr;
 HWND g_add_body_button = nullptr;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
+piz::Vector2 g_camera_center{0.0, 0.0};
+double g_zoom = 32.0;
+bool g_panning = false;
+POINT g_last_pan_point{};
+
+RECT simulation_viewport(HWND window) {
+    RECT client{};
+    GetClientRect(window, &client);
+    return RECT{kPanelWidth + 1, 69, client.right - 18, client.bottom - 18};
+}
+
+void camera_screen_origin(const RECT& viewport, double& x, double& y) {
+    x = static_cast<double>(viewport.left + (viewport.right - viewport.left) / 2) - g_camera_center.x * g_zoom;
+    y = static_cast<double>(viewport.bottom - 54) + g_camera_center.y * g_zoom;
+}
+
+piz::Vector2 screen_to_world(const RECT& viewport, int sx, int sy) {
+    double ox = 0.0, oy = 0.0;
+    camera_screen_origin(viewport, ox, oy);
+    return {(static_cast<double>(sx) - ox) / g_zoom, (oy - static_cast<double>(sy)) / g_zoom};
+}
 
 void seed_scene() {
     g_simulation.clear();
@@ -157,21 +178,24 @@ void paint_workbench(HDC dc, const RECT& area) {
     FrameRect(dc, &viewport, border);
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
-              L"SIMULATION VIEW  |  CLICK BODY TO SELECT", RGB(155, 178, 207), 12, true);
+              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN", RGB(155, 178, 207), 12, true);
 
-    const int view_width = viewport.right - viewport.left;
-    const int view_height = viewport.bottom - viewport.top;
-    const int center_x = viewport.left + view_width / 2;
-    const int center_y = viewport.bottom - 54;
-    constexpr double scale = 32.0;
+    double origin_x = 0.0, origin_y = 0.0;
+    camera_screen_origin(viewport, origin_x, origin_y);
+    const int center_x = static_cast<int>(std::lround(origin_x));
+    const int center_y = static_cast<int>(std::lround(origin_y));
+    const double scale = g_zoom;
 
     HPEN grid_pen = CreatePen(PS_SOLID, 1, RGB(28, 39, 54));
     HGDIOBJ old_pen = SelectObject(dc, grid_pen);
-    for (int x = center_x % 64; x < viewport.right; x += 64) {
+    const int grid_spacing = static_cast<int>(std::clamp(std::round(g_zoom), 12.0, 128.0));
+    const int grid_origin_x = ((center_x % grid_spacing) + grid_spacing) % grid_spacing;
+    const int grid_origin_y = ((center_y % grid_spacing) + grid_spacing) % grid_spacing;
+    for (int x = viewport.left + grid_origin_x; x < viewport.right; x += grid_spacing) {
         MoveToEx(dc, x, viewport.top + 42, nullptr);
         LineTo(dc, x, viewport.bottom);
     }
-    for (int y = center_y % 64; y > viewport.top + 42; y -= 64) {
+    for (int y = viewport.top + grid_origin_y; y < viewport.bottom; y += grid_spacing) {
         MoveToEx(dc, viewport.left, y, nullptr);
         LineTo(dc, viewport.right, y);
     }
@@ -330,14 +354,47 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         InvalidateRect(window, nullptr, FALSE);
         return 0;
+    case WM_MBUTTONDOWN:
+        g_panning = true;
+        g_last_pan_point = POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        SetCapture(window);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (g_panning) {
+            const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
+            g_camera_center.x -= static_cast<double>(x - g_last_pan_point.x) / g_zoom;
+            g_camera_center.y += static_cast<double>(y - g_last_pan_point.y) / g_zoom;
+            g_last_pan_point = POINT{x, y};
+            InvalidateRect(window, nullptr, FALSE);
+        }
+        return 0;
+    case WM_MBUTTONUP:
+        if (g_panning) { g_panning = false; ReleaseCapture(); }
+        return 0;
+    case WM_CAPTURECHANGED:
+        g_panning = false;
+        return 0;
+    case WM_MOUSEWHEEL: {
+        POINT cursor{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        ScreenToClient(window, &cursor);
+        const RECT viewport = simulation_viewport(window);
+        if (cursor.x < viewport.left || cursor.x >= viewport.right ||
+            cursor.y < viewport.top + 42 || cursor.y >= viewport.bottom) return 0;
+        const auto anchor = screen_to_world(viewport, cursor.x, cursor.y);
+        const double factor = std::pow(1.15, static_cast<double>(GET_WHEEL_DELTA_WPARAM(wparam)) / WHEEL_DELTA);
+        g_zoom = std::clamp(g_zoom * factor, 6.0, 180.0);
+        const double base_x = static_cast<double>(viewport.left + (viewport.right - viewport.left) / 2);
+        const double base_y = static_cast<double>(viewport.bottom - 54);
+        g_camera_center.x = anchor.x - (static_cast<double>(cursor.x) - base_x) / g_zoom;
+        g_camera_center.y = anchor.y + (static_cast<double>(cursor.y) - base_y) / g_zoom;
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
-        RECT client{};
-        GetClientRect(window, &client);
-        const RECT viewport{kPanelWidth + 1, 69, client.right - 18, client.bottom - 18};
-        const int cx = viewport.left + (viewport.right - viewport.left) / 2;
-        const int cy = viewport.bottom - 54;
-        const double wx = static_cast<double>(GET_X_LPARAM(lparam) - cx) / 32.0;
-        const double wy = static_cast<double>(cy - GET_Y_LPARAM(lparam)) / 32.0;
+        const RECT viewport = simulation_viewport(window);
+        const auto world = screen_to_world(viewport, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+        const double wx = world.x;
+        const double wy = world.y;
         g_selected_body = -1;
         double best = 0.0;
         for (std::size_t i = 0; i < g_simulation.rigid_bodies().size(); ++i) {
