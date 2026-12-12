@@ -30,6 +30,12 @@ void test_broadphase() {
     require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{7, 9}) == pairs.end(),
             "Distant proxies must not share grid candidates");
 
+    const auto expected = pairs;
+    auto reversed = proxies;
+    std::reverse(reversed.begin(), reversed.end());
+    require(grid.compute_pairs(reversed, pairs), "Reordered valid proxies must be accepted");
+    require(pairs == expected, "Pair output must not depend on proxy input order");
+
     piz::UniformGridBroadphase2D limited(1.0, 1);
     const std::vector<piz::BroadphaseProxy2D> oversized{
         {1, {{-100.0, -100.0}, {100.0, 100.0}}},
