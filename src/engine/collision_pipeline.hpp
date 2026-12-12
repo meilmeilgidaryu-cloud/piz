@@ -3,10 +3,11 @@
 #include "engine/broadphase.hpp"
 #include "engine/collision_response.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <utility>
 #include <vector>
 
 namespace piz {
@@ -33,24 +34,35 @@ public:
                               std::vector<CollisionContact2D>& contacts) const {
         contacts.clear();
         std::vector<BroadphaseProxy2D> proxies;
+        std::vector<std::pair<std::uint32_t, const CollisionBody2D*>> by_id;
         proxies.reserve(bodies.size());
-        std::map<std::uint32_t, const CollisionBody2D*> by_id;
-
+        by_id.reserve(bodies.size());
         for (const auto& entry : bodies) {
-            if (entry.body == nullptr || !is_valid(entry.bounds) ||
-                !by_id.emplace(entry.id, &entry).second)
-                return false;
+            if (entry.body == nullptr || !is_valid(entry.bounds)) return false;
             proxies.push_back({entry.id, entry.bounds});
+            by_id.emplace_back(entry.id, &entry);
         }
+        std::sort(by_id.begin(), by_id.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 1; i < by_id.size(); ++i)
+            if (by_id[i - 1].first == by_id[i].first) return false;
+
+        const auto find_body = [&by_id](std::uint32_t id) -> const CollisionBody2D* {
+            const auto it = std::lower_bound(
+                by_id.begin(), by_id.end(), id,
+                [](const auto& entry, std::uint32_t value) { return entry.first < value; });
+            return it != by_id.end() && it->first == id ? it->second : nullptr;
+        };
 
         std::vector<BroadphasePair2D> pairs;
         if (!broadphase_.compute_pairs(proxies, pairs)) return false;
-
         contacts.reserve(pairs.size());
         for (const auto& pair : pairs) {
+            const auto* a = find_body(pair.first);
+            const auto* b = find_body(pair.second);
+            if (a == nullptr || b == nullptr) return false;
             CollisionManifold2D manifold{};
-            if (collide(by_id.at(pair.first)->bounds,
-                        by_id.at(pair.second)->bounds, manifold))
+            if (collide(a->bounds, b->bounds, manifold))
                 contacts.push_back({pair.first, pair.second, manifold});
         }
         return true;
@@ -71,16 +83,26 @@ public:
             !std::isfinite(penetration_slop) || penetration_slop < 0.0)
             return false;
 
-        std::map<std::uint32_t, RigidBody2D*> by_id;
+        std::vector<std::pair<std::uint32_t, RigidBody2D*>> by_id;
+        by_id.reserve(bodies.size());
         for (const auto& entry : bodies) {
-            if (entry.body == nullptr || !is_valid(entry.bounds) ||
-                !by_id.emplace(entry.id, entry.body).second)
-                return false;
+            if (entry.body == nullptr || !is_valid(entry.bounds)) return false;
+            by_id.emplace_back(entry.id, entry.body);
         }
+        std::sort(by_id.begin(), by_id.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 1; i < by_id.size(); ++i)
+            if (by_id[i - 1].first == by_id[i].first) return false;
+
+        const auto find_body = [&by_id](std::uint32_t id) -> RigidBody2D* {
+            const auto it = std::lower_bound(
+                by_id.begin(), by_id.end(), id,
+                [](const auto& entry, std::uint32_t value) { return entry.first < value; });
+            return it != by_id.end() && it->first == id ? it->second : nullptr;
+        };
         for (const auto& contact : contacts) {
             if (contact.body_a >= contact.body_b ||
-                by_id.find(contact.body_a) == by_id.end() ||
-                by_id.find(contact.body_b) == by_id.end() ||
+                find_body(contact.body_a) == nullptr || find_body(contact.body_b) == nullptr ||
                 !contact.manifold.normal.is_finite() ||
                 !contact.manifold.point.is_finite() ||
                 !std::isfinite(contact.manifold.penetration) ||
@@ -92,15 +114,14 @@ public:
         for (std::size_t iteration = 0; iteration < iterations; ++iteration) {
             for (const auto& contact : contacts) {
                 (void)resolve_collision_impulse(
-                    *by_id.at(contact.body_a), *by_id.at(contact.body_b),
+                    *find_body(contact.body_a), *find_body(contact.body_b),
                     contact.manifold, restitution, friction);
             }
         }
-        // Correct penetration once after velocity iterations; contact geometry is a
-        // snapshot from detection, so repeated positional passes would over-correct.
+        // Detection geometry is a snapshot; positional correction is applied once.
         for (const auto& contact : contacts) {
             if (!correct_collision_positions(
-                    *by_id.at(contact.body_a), *by_id.at(contact.body_b),
+                    *find_body(contact.body_a), *find_body(contact.body_b),
                     contact.manifold, correction_percent, penetration_slop))
                 return false;
         }

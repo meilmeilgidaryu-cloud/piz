@@ -1,5 +1,6 @@
 #include "engine/collision_pipeline.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -22,6 +23,14 @@ void test_collision_pipeline() {
         throw std::runtime_error("Pipeline must detect overlapping AABBs");
     if (contacts.front().body_a != 10 || contacts.front().body_b != 20)
         throw std::runtime_error("Pipeline contacts must be ordered by body ID");
+    auto reversed_bodies = bodies;
+    std::reverse(reversed_bodies.begin(), reversed_bodies.end());
+    std::vector<piz::CollisionContact2D> reordered_contacts;
+    if (!pipeline.detect(reversed_bodies, reordered_contacts) ||
+        reordered_contacts.size() != contacts.size() ||
+        reordered_contacts.front().body_a != contacts.front().body_a ||
+        reordered_contacts.front().body_b != contacts.front().body_b)
+        throw std::runtime_error("Detection output must be independent of body input order");
     if (!pipeline.solve(bodies, contacts, 2, 1.0, 0.0))
         throw std::runtime_error("Pipeline must solve valid contacts");
     if (std::abs(left.velocity.x + 1.0) > 1e-12 ||
