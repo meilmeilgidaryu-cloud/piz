@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(piz_engine
     src/engine/particle.cpp
+    src/engine/rigid_body.cpp
     src/engine/simulation.cpp
 )
 target_include_directories(piz_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -39,6 +40,7 @@ if(PIZ_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_vector2.cpp
         tests/test_simulation.cpp
+        tests/test_rigid_body.cpp
     )
     target_link_libraries(piz_engine_tests PRIVATE piz_engine)
     add_test(NAME piz_engine_tests COMMAND piz_engine_tests)
