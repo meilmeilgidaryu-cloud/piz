@@ -544,7 +544,7 @@ public:
             auto& body = *entry.body;
             if (!body.is_static) {
                 body.angle_radians += body.angular_velocity * delta_seconds;
-                if (!body.angle_radians || !std::isfinite(body.angle_radians))
+                if (!std::isfinite(body.angle_radians))
                     return false;
             }
         }
