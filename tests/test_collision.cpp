@@ -53,6 +53,18 @@ void test_collision() {
                                       1.0 + 0.6}, {2.0, 0.25}, 0.35};
     if (piz::collide(obb_a, obb_far, manifold))
         throw std::runtime_error("Separated OBBs must not collide");
+    const piz::OrientedBox2D face_a{{0.0, 0.0}, {1.0, 1.0}, 0.0};
+    const piz::OrientedBox2D face_b{{1.5, 0.0}, {1.0, 1.0}, 0.0};
+    if (!piz::collide(face_a, face_b, manifold) ||
+        manifold.point_count != 2 ||
+        std::abs(manifold.penetration - 0.5) > 1e-12 ||
+        std::abs(manifold.point.x - 0.75) > 1e-12 ||
+        std::abs(std::abs(manifold.contact_points[0].y) - 1.0) > 1e-12 ||
+        std::abs(std::abs(manifold.contact_points[1].y) - 1.0) > 1e-12 ||
+        std::abs(manifold.contact_points[0].y -
+                 manifold.contact_points[1].y) < 1.0)
+        throw std::runtime_error("Face-to-face OBB collision must produce two clipped contact points");
+
     const piz::OrientedBox2D invalid_obb{{0.0, 0.0}, {0.0, 1.0}, 0.0};
     if (piz::collide(invalid_obb, obb_a, manifold))
         throw std::runtime_error("Invalid OBB extents must be rejected");

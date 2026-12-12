@@ -67,8 +67,9 @@ void test_collision_pipeline() {
         {2, touching_bounds_b, &thin_b, half, angle}
     };
     if (!pipeline.detect(overlapping_rotated, contacts) || contacts.size() != 1 ||
-        contacts.front().manifold.penetration <= 0.0)
-        throw std::runtime_error("OBB narrowphase must detect actual rotated-box overlap");
+        contacts.front().manifold.penetration <= 0.0 ||
+        contacts.front().manifold.point_count != 2)
+        throw std::runtime_error("OBB narrowphase must produce a two-point manifold for parallel face overlap");
 
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},

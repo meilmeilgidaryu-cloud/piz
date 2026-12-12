@@ -125,15 +125,30 @@ public:
                 !contact.manifold.point.is_finite() ||
                 !std::isfinite(contact.manifold.penetration) ||
                 contact.manifold.penetration < 0.0 ||
-                contact.manifold.normal.length_squared() < 1e-20)
+                contact.manifold.normal.length_squared() < 1e-20 ||
+                static_cast<std::size_t>(contact.manifold.point_count) >
+                    contact.manifold.contact_points.size())
                 return false;
+            for (std::size_t point_index = 0;
+                 point_index < static_cast<std::size_t>(contact.manifold.point_count);
+                 ++point_index) {
+                if (!contact.manifold.contact_points[point_index].is_finite())
+                    return false;
+            }
         }
 
         for (std::size_t iteration = 0; iteration < iterations; ++iteration) {
             for (const auto& contact : contacts) {
-                (void)resolve_collision_impulse(
-                    *find_body(contact.body_a), *find_body(contact.body_b),
-                    contact.manifold, restitution, friction);
+                const std::size_t point_count = contact.manifold.point_count == 0
+                    ? 1U : static_cast<std::size_t>(contact.manifold.point_count);
+                for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
+                    CollisionManifold2D point_contact = contact.manifold;
+                    if (contact.manifold.point_count != 0)
+                        point_contact.point = contact.manifold.contact_points[point_index];
+                    (void)resolve_collision_impulse(
+                        *find_body(contact.body_a), *find_body(contact.body_b),
+                        point_contact, restitution, friction);
+                }
             }
         }
         for (const auto& contact : contacts) {
