@@ -46,6 +46,10 @@ This is a constrained target, not a claim that every workload will run in real t
 - Avoid large textures, excessive post-processing, and unnecessary frame-buffer copies.
 - Provide controls for CPU / GPU / Auto mode and expose the selected backend and memory use.
 
+## Current CCD coverage and limits
+
+The current solver uses translational swept-AABB tests for fast static/dynamic and dynamic/dynamic pairs. Rotational sweeps are intentionally skipped and handled by the discrete OBB SAT path. CCD does not yet apply angular impact impulses. Static CCD keeps one earliest obstacle per moving body; dynamic CCD resolves one impact per candidate pair rather than a globally time-ordered event queue. Consequently, multiple chain impacts in one large fixed step are not guaranteed to be resolved correctly. This limitation must remain visible in release notes and benchmark reports until a global event scheduler and rotational sweep tests are implemented.
+
 ## Validation gates
 
 - CPU correctness tests run on every CI build.
