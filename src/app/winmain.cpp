@@ -47,6 +47,8 @@ void add_rigid_body() {
     body.mass = 2.0;
     body.moment_of_inertia = 1.0;
     body.velocity = {(static_cast<double>(g_body_serial % 3) - 1.0) * 0.35, 0.0};
+    body.angle_radians = 0.18 * static_cast<double>(g_body_serial % 7) - 0.54;
+    body.angular_velocity = (static_cast<double>(g_body_serial % 3) - 1.0) * 0.22;
     g_simulation.add_rigid_body(body, {0.38, 0.38});
     ++g_body_serial;
 }
@@ -203,34 +205,49 @@ void paint_workbench(HDC dc, const RECT& area) {
     DeleteObject(particle_brush);
     RestoreDC(dc, saved);
 
-    // Render conservative world AABBs, matching the current collision representation.
+    // Render the actual oriented boxes used by the SAT narrowphase.
     const int body_saved = SaveDC(dc);
     IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
                       viewport.right - 1, viewport.bottom - 1);
     for (std::size_t i = 0; i < g_simulation.rigid_bodies().size(); ++i) {
         const auto& body = g_simulation.rigid_bodies()[i];
         const auto half = g_simulation.rigid_body_half_extents()[i];
-        const double c = std::abs(std::cos(body.angle_radians));
-        const double sn = std::abs(std::sin(body.angle_radians));
-        const double hx = c * half.x + sn * half.y;
-        const double hy = sn * half.x + c * half.y;
+        const double c = std::cos(body.angle_radians);
+        const double sn = std::sin(body.angle_radians);
         const int x = center_x + static_cast<int>(body.position.x * scale);
         const int y = center_y - static_cast<int>(body.position.y * scale);
-        RECT shape{x - static_cast<int>(hx * scale), y - static_cast<int>(hy * scale),
-                   x + static_cast<int>(hx * scale), y + static_cast<int>(hy * scale)};
+        const double local_x[4] = {-half.x, half.x, half.x, -half.x};
+        const double local_y[4] = {-half.y, -half.y, half.y, half.y};
+        POINT corners[4]{};
+        for (int corner = 0; corner < 4; ++corner) {
+            const double world_x = body.position.x + c * local_x[corner] - sn * local_y[corner];
+            const double world_y = body.position.y + sn * local_x[corner] + c * local_y[corner];
+            corners[corner] = {
+                center_x + static_cast<LONG>(world_x * scale),
+                center_y - static_cast<LONG>(world_y * scale)
+            };
+        }
         const bool selected = static_cast<int>(i) == g_selected_body;
-        HBRUSH brush = CreateSolidBrush(body.is_static ? RGB(110, 126, 148) : RGB(235, 153, 75));
+        HBRUSH brush = CreateSolidBrush(body.is_static ? RGB(91, 111, 139) : RGB(184, 112, 57));
         HPEN pen = CreatePen(PS_SOLID, selected ? 3 : 1,
-                             selected ? RGB(100, 235, 190) :
-                             (body.is_static ? RGB(175, 190, 208) : RGB(255, 205, 130)));
+                             selected ? RGB(100, 245, 190) :
+                             (body.is_static ? RGB(175, 195, 220) : RGB(255, 190, 112)));
         HGDIOBJ old_b = SelectObject(dc, brush);
         HGDIOBJ old_p = SelectObject(dc, pen);
-        Rectangle(dc, shape.left, shape.top, shape.right, shape.bottom);
+        Polygon(dc, corners, 4);
+        // Local X axis indicator makes angular orientation immediately readable.
+        MoveToEx(dc, x, y, nullptr);
+        LineTo(dc, x + static_cast<int>(c * half.x * scale),
+               y - static_cast<int>(sn * half.x * scale));
         SelectObject(dc, old_p);
         SelectObject(dc, old_b);
         DeleteObject(pen);
         DeleteObject(brush);
     }
+
+    // Contact points and outward normal vectors are drawn independently.
+    HPEN normal_pen = CreatePen(PS_SOLID, 2, RGB(255, 130, 145));
+    HGDIOBJ old_normal_pen = SelectObject(dc, normal_pen);
     HBRUSH contact_brush = CreateSolidBrush(RGB(255, 82, 105));
     HGDIOBJ old_contact_brush = SelectObject(dc, contact_brush);
     HPEN contact_pen = CreatePen(PS_SOLID, 1, RGB(255, 220, 225));
@@ -238,12 +255,21 @@ void paint_workbench(HDC dc, const RECT& area) {
     for (const auto& contact : g_simulation.collision_contacts()) {
         const int x = center_x + static_cast<int>(contact.manifold.point.x * scale);
         const int y = center_y - static_cast<int>(contact.manifold.point.y * scale);
+        const int nx = x + static_cast<int>(contact.manifold.normal.x * 0.65 * scale);
+        const int ny = y - static_cast<int>(contact.manifold.normal.y * 0.65 * scale);
+        SelectObject(dc, normal_pen);
+        MoveToEx(dc, x, y, nullptr);
+        LineTo(dc, nx, ny);
+        Ellipse(dc, nx - 3, ny - 3, nx + 3, ny + 3);
+        SelectObject(dc, contact_pen);
         Ellipse(dc, x - 5, y - 5, x + 5, y + 5);
     }
     SelectObject(dc, old_contact_pen);
     SelectObject(dc, old_contact_brush);
+    SelectObject(dc, old_normal_pen);
     DeleteObject(contact_pen);
     DeleteObject(contact_brush);
+    DeleteObject(normal_pen);
     RestoreDC(dc, body_saved);
 
     draw_text(dc, viewport.left + 20, viewport.bottom - 30,
@@ -317,11 +343,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         for (std::size_t i = 0; i < g_simulation.rigid_bodies().size(); ++i) {
             const auto& body = g_simulation.rigid_bodies()[i];
             const auto half = g_simulation.rigid_body_half_extents()[i];
-            const double c = std::abs(std::cos(body.angle_radians));
-            const double sn = std::abs(std::sin(body.angle_radians));
-            const double hx = c * half.x + sn * half.y;
-            const double hy = sn * half.x + c * half.y;
-            if (std::abs(wx - body.position.x) <= hx && std::abs(wy - body.position.y) <= hy) {
+            const double c = std::cos(body.angle_radians);
+            const double sn = std::sin(body.angle_radians);
+            const double dx = wx - body.position.x;
+            const double dy = wy - body.position.y;
+            const double local_x = c * dx + sn * dy;
+            const double local_y = -sn * dx + c * dy;
+            if (std::abs(local_x) <= half.x && std::abs(local_y) <= half.y) {
                 const double distance = (wx - body.position.x) * (wx - body.position.x) +
                                         (wy - body.position.y) * (wy - body.position.y);
                 if (g_selected_body < 0 || distance < best) {
