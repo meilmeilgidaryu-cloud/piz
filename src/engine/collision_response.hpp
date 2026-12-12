@@ -71,7 +71,7 @@ namespace piz {
     const double j = -(1.0 + restitution) * velocity_along_normal / denominator;
     if (!std::isfinite(j) || j <= 0.0) return false;
     const Vector2 impulse = normal * j;
-    a.velocity -= impulse * inv_mass_a;
+    a.velocity = a.velocity - impulse * inv_mass_a;
     b.velocity += impulse * inv_mass_b;
     a.angular_velocity -= cross(ra, impulse) * inv_inertia_a;
     b.angular_velocity += cross(rb, impulse) * inv_inertia_b;
@@ -99,7 +99,7 @@ namespace piz {
             const double max_friction = j * friction;
             jt = std::clamp(jt, -max_friction, max_friction);
             const Vector2 friction_impulse = tangent * jt;
-            a.velocity -= friction_impulse * inv_mass_a;
+            a.velocity = a.velocity - friction_impulse * inv_mass_a;
             b.velocity += friction_impulse * inv_mass_b;
             a.angular_velocity -= cross(ra, friction_impulse) * inv_inertia_a;
             b.angular_velocity += cross(rb, friction_impulse) * inv_inertia_b;
