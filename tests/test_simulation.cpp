@@ -156,7 +156,12 @@ void test_simulation() {
         std::abs(dynamic_results[0].velocity.x + 10.0) > 1e-8 ||
         std::abs(dynamic_results[1].velocity.x - 10.0) > 1e-8 ||
         dynamic_results[0].position.x >= dynamic_results[1].position.x)
-        throw std::runtime_error("Simulation dynamic CCD must prevent fast body tunneling");
+        throw std::runtime_error(
+            "Simulation dynamic CCD must prevent fast body tunneling; x0=" +
+            std::to_string(dynamic_results[0].position.x) +
+            ", x1=" + std::to_string(dynamic_results[1].position.x) +
+            ", vx0=" + std::to_string(dynamic_results[0].velocity.x) +
+            ", vx1=" + std::to_string(dynamic_results[1].velocity.x));
 
     bool invalid_body_rejected = false;
     try {
