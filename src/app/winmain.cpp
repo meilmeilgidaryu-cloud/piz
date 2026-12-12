@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <string>
+#include <cmath>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"PIZPhysicsWorkbench";
@@ -16,6 +17,7 @@ constexpr int kStartButton = 1001;
 constexpr int kStepButton = 1002;
 constexpr int kResetButton = 1003;
 constexpr int kSpawnButton = 1004;
+constexpr int kAddBodyButton = 1005;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -23,6 +25,8 @@ HWND g_start_button = nullptr;
 HWND g_step_button = nullptr;
 HWND g_reset_button = nullptr;
 HWND g_spawn_button = nullptr;
+HWND g_add_body_button = nullptr;
+std::size_t g_body_serial = 0;
 
 void seed_scene() {
     g_simulation.clear();
@@ -33,6 +37,17 @@ void seed_scene() {
         particle.velocity = {(static_cast<double>(i % 5) - 2.0) * 0.12, 0.0};
         g_simulation.add_particle(particle);
     }
+}
+
+void add_rigid_body() {
+    piz::RigidBody2D body;
+    body.position = {-3.0 + static_cast<double>(g_body_serial % 7) * 0.9,
+                     9.0 + static_cast<double>(g_body_serial / 7) * 0.9};
+    body.mass = 2.0;
+    body.moment_of_inertia = 1.0;
+    body.velocity = {(static_cast<double>(g_body_serial % 3) - 1.0) * 0.35, 0.0};
+    g_simulation.add_rigid_body(body, {0.38, 0.38});
+    ++g_body_serial;
 }
 
 void add_particles(std::size_t count) {
@@ -60,7 +75,7 @@ void layout_controls(HWND window) {
     const int available_width = kPanelWidth - 48;
     const int button_width = available_width < kButtonWidth ? available_width : kButtonWidth;
     const int width = button_width > 120 ? button_width : 120;
-    for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button}) {
+    for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button}) {
         if (control) {
             MoveWindow(control, x, y, width, kButtonHeight, TRUE);
             y += kButtonHeight + kButtonGap;
@@ -101,7 +116,11 @@ void paint_workbench(HDC dc, const RECT& area) {
 
     fill_rect(dc, RECT{0, 68, kPanelWidth, area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
-    draw_text(dc, 24, 300, L"STATUS", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 270, L"RIGID BODIES", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 288, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 18, true);
+    draw_text(dc, 24, 326, L"CONTACTS", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 344, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 18, true);
+    draw_text(dc, 24, 378, L"STATUS", RGB(128, 157, 190), 11, true);
     draw_text(dc, 24, 324, g_running ? L"RUNNING" : L"PAUSED",
               g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 17, true);
     draw_text(dc, 24, 368, L"PARTICLES", RGB(128, 157, 190), 11, true);
@@ -169,6 +188,46 @@ void paint_workbench(HDC dc, const RECT& area) {
     DeleteObject(particle_brush);
     RestoreDC(dc, saved);
 
+    // Render conservative world AABBs, matching the current collision representation.
+    const int body_saved = SaveDC(dc);
+    IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
+                      viewport.right - 1, viewport.bottom - 1);
+    for (std::size_t i = 0; i < g_simulation.rigid_bodies().size(); ++i) {
+        const auto& body = g_simulation.rigid_bodies()[i];
+        const auto half = g_simulation.rigid_body_half_extents()[i];
+        const double c = std::abs(std::cos(body.angle_radians));
+        const double sn = std::abs(std::sin(body.angle_radians));
+        const double hx = c * half.x + sn * half.y;
+        const double hy = sn * half.x + c * half.y;
+        const int x = center_x + static_cast<int>(body.position.x * scale);
+        const int y = center_y - static_cast<int>(body.position.y * scale);
+        RECT shape{x - static_cast<int>(hx * scale), y - static_cast<int>(hy * scale),
+                   x + static_cast<int>(hx * scale), y + static_cast<int>(hy * scale)};
+        HBRUSH brush = CreateSolidBrush(body.is_static ? RGB(110, 126, 148) : RGB(235, 153, 75));
+        HPEN pen = CreatePen(PS_SOLID, 1, body.is_static ? RGB(175, 190, 208) : RGB(255, 205, 130));
+        HGDIOBJ old_b = SelectObject(dc, brush);
+        HGDIOBJ old_p = SelectObject(dc, pen);
+        Rectangle(dc, shape.left, shape.top, shape.right, shape.bottom);
+        SelectObject(dc, old_p);
+        SelectObject(dc, old_b);
+        DeleteObject(pen);
+        DeleteObject(brush);
+    }
+    HBRUSH contact_brush = CreateSolidBrush(RGB(255, 82, 105));
+    HGDIOBJ old_contact_brush = SelectObject(dc, contact_brush);
+    HPEN contact_pen = CreatePen(PS_SOLID, 1, RGB(255, 220, 225));
+    HGDIOBJ old_contact_pen = SelectObject(dc, contact_pen);
+    for (const auto& contact : g_simulation.collision_contacts()) {
+        const int x = center_x + static_cast<int>(contact.manifold.point.x * scale);
+        const int y = center_y - static_cast<int>(contact.manifold.point.y * scale);
+        Ellipse(dc, x - 5, y - 5, x + 5, y + 5);
+    }
+    SelectObject(dc, old_contact_pen);
+    SelectObject(dc, old_contact_brush);
+    DeleteObject(contact_pen);
+    DeleteObject(contact_brush);
+    RestoreDC(dc, body_saved);
+
     draw_text(dc, viewport.left + 20, viewport.bottom - 30,
               L"Gravity: (0, -9.80665 m/s^2)    |    Space: Play / Pause",
               RGB(112, 135, 163), 11);
@@ -190,7 +249,10 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g_spawn_button = CreateWindowExW(0, L"BUTTON", L"Add 100 particles",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
             window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSpawnButton)), nullptr, nullptr);
-        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button})
+        g_add_body_button = CreateWindowExW(0, L"BUTTON", L"Add rigid body",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAddBodyButton)), nullptr, nullptr);
+        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button})
             set_button_font(control);
         layout_controls(window);
         SetTimer(window, kTimerId, 16, nullptr);
@@ -213,6 +275,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case kSpawnButton:
             add_particles(100);
+            break;
+        case kAddBodyButton:
+            add_rigid_body();
             break;
         default:
             return 0;
