@@ -296,6 +296,99 @@ public:
         return true;
     }
 
+
+    // Translational CCD for dynamic-vs-dynamic pairs. This first pass resolves
+    // one earliest impact per pair; multi-impact event scheduling and angular
+    // sweep support are intentionally deferred.
+    [[nodiscard]] bool resolve_dynamic_sweeps(
+        const std::vector<CollisionBody2D>& bodies,
+        const std::vector<Aabb2D>& previous_bounds,
+        const std::vector<Vector2>& previous_positions,
+        const std::vector<double>& previous_angles,
+        double restitution = 0.0) const {
+        if (bodies.size() != previous_bounds.size() ||
+            bodies.size() != previous_positions.size() ||
+            bodies.size() != previous_angles.size() ||
+            !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
+            return false;
+
+        std::vector<BroadphaseProxy2D> proxies;
+        std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
+        proxies.reserve(bodies.size());
+        by_id.reserve(bodies.size());
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            const auto& entry = bodies[i];
+            if (entry.body == nullptr || !is_valid(entry.bounds) ||
+                !is_valid(previous_bounds[i]) || !previous_positions[i].is_finite() ||
+                !std::isfinite(previous_angles[i]) ||
+                !std::isfinite(entry.angle_radians))
+                return false;
+            const Aabb2D swept{
+                {std::min(previous_bounds[i].min.x, entry.bounds.min.x),
+                 std::min(previous_bounds[i].min.y, entry.bounds.min.y)},
+                {std::max(previous_bounds[i].max.x, entry.bounds.max.x),
+                 std::max(previous_bounds[i].max.y, entry.bounds.max.y)}};
+            proxies.push_back({entry.id, swept});
+            by_id.emplace_back(entry.id, i);
+        }
+        std::sort(by_id.begin(), by_id.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 1; i < by_id.size(); ++i)
+            if (by_id[i - 1].first == by_id[i].first) return false;
+        const auto index_of = [&by_id](std::uint32_t id) -> std::size_t {
+            const auto it = std::lower_bound(
+                by_id.begin(), by_id.end(), id,
+                [](const auto& item, std::uint32_t value) { return item.first < value; });
+            return it != by_id.end() && it->first == id
+                ? it->second : static_cast<std::size_t>(-1);
+        };
+
+        std::vector<BroadphasePair2D> pairs;
+        if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+        for (const auto& pair : pairs) {
+            const std::size_t ia = index_of(pair.first);
+            const std::size_t ib = index_of(pair.second);
+            if (ia == static_cast<std::size_t>(-1) ||
+                ib == static_cast<std::size_t>(-1)) return false;
+            const auto& a = bodies[ia];
+            const auto& b = bodies[ib];
+            if (a.body->is_static || b.body->is_static) continue;
+            // Swept AABB uses fixed extents; defer rotating shapes to discrete SAT.
+            if (std::abs(a.angle_radians - previous_angles[ia]) > 1e-8 ||
+                std::abs(b.angle_radians - previous_angles[ib]) > 1e-8)
+                continue;
+
+            const Vector2 displacement_a = a.body->position - previous_positions[ia];
+            const Vector2 displacement_b = b.body->position - previous_positions[ib];
+            SweepHit2D hit;
+            if (!sweep_aabb(previous_bounds[ia], previous_bounds[ib],
+                            displacement_a, displacement_b, hit))
+                continue;
+
+            const double safe_time = std::max(0.0, hit.time - 1e-7);
+            a.body->position = previous_positions[ia] + displacement_a * safe_time;
+            b.body->position = previous_positions[ib] + displacement_b * safe_time;
+            const Vector2 normal = hit.normal; // ordered from lower ID (A) to B
+            const double relative_speed =
+                (b.body->velocity.x - a.body->velocity.x) * normal.x +
+                (b.body->velocity.y - a.body->velocity.y) * normal.y;
+            const double inv_a = inverse_mass(*a.body);
+            const double inv_b = inverse_mass(*b.body);
+            const double denominator = inv_a + inv_b;
+            if (relative_speed < 0.0 && denominator > 0.0) {
+                const double magnitude =
+                    -(1.0 + restitution) * relative_speed / denominator;
+                const Vector2 impulse = normal * magnitude;
+                a.body->velocity = a.body->velocity - impulse * inv_a;
+                b.body->velocity += impulse * inv_b;
+            }
+            if (!a.body->position.is_finite() || !b.body->position.is_finite() ||
+                !a.body->velocity.is_finite() || !b.body->velocity.is_finite())
+                return false;
+        }
+        return true;
+    }
+
     [[nodiscard]] bool step(const std::vector<CollisionBody2D>& bodies,
                             std::vector<CollisionContact2D>& contacts,
                             std::size_t solver_iterations = 1,

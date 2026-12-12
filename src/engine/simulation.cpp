@@ -128,7 +128,11 @@ void Simulation::step() {
     last_collision_step_succeeded_ = collision_pipeline_.resolve_static_sweeps(
         collision_bodies, previous_bounds, previous_positions, previous_angles);
     if (last_collision_step_succeeded_) {
-        // Sweeps may rewind a fast body to its time of impact. Refresh bounds
+        last_collision_step_succeeded_ = collision_pipeline_.resolve_dynamic_sweeps(
+            collision_bodies, previous_bounds, previous_positions, previous_angles);
+    }
+    if (last_collision_step_succeeded_) {
+        // Sweeps may rewind fast bodies to their time of impact. Refresh bounds
         // before the discrete narrow phase and impulse solver run.
         for (auto& entry : collision_bodies) {
             const auto half = entry.half_extents;

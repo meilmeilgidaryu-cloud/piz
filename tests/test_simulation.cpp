@@ -138,6 +138,26 @@ void test_simulation() {
             ", vx=" + std::to_string(fast_world.rigid_bodies()[1].velocity.x) +
             ", pipeline=" + (fast_world.last_collision_step_succeeded() ? "true" : "false"));
 
+
+    // End-to-end dynamic-vs-dynamic CCD: high-speed bodies must exchange
+    // velocity at impact rather than pass through one another.
+    piz::Simulation dynamic_fast_world({1.0, {0.0, 0.0}, 1});
+    piz::RigidBody2D dynamic_left;
+    dynamic_left.position = {-5.0, 0.0};
+    dynamic_left.velocity = {10.0, 0.0};
+    piz::RigidBody2D dynamic_right;
+    dynamic_right.position = {5.0, 0.0};
+    dynamic_right.velocity = {-10.0, 0.0};
+    dynamic_fast_world.add_rigid_body(dynamic_left, {0.25, 0.25});
+    dynamic_fast_world.add_rigid_body(dynamic_right, {0.25, 0.25});
+    dynamic_fast_world.step();
+    const auto& dynamic_results = dynamic_fast_world.rigid_bodies();
+    if (!dynamic_fast_world.last_collision_step_succeeded() ||
+        std::abs(dynamic_results[0].velocity.x + 10.0) > 1e-8 ||
+        std::abs(dynamic_results[1].velocity.x - 10.0) > 1e-8 ||
+        dynamic_results[0].position.x >= dynamic_results[1].position.x)
+        throw std::runtime_error("Simulation dynamic CCD must prevent fast body tunneling");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});

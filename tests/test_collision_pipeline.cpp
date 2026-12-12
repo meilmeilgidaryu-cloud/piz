@@ -124,6 +124,69 @@ void test_collision_pipeline() {
         std::abs(moving_a.velocity.x) > 1e-12)
         throw std::runtime_error("Static CCD must preserve impulse direction when the moving body has the lower ID");
 
+
+    // Dynamic-vs-dynamic CCD: two fast equal-mass bodies exchange velocity
+    // without crossing, while preserving linear momentum.
+    piz::RigidBody2D fast_a;
+    piz::RigidBody2D fast_b;
+    fast_a.position = {-5.0, 0.0};
+    fast_b.position = {5.0, 0.0};
+    fast_a.velocity = {10.0, 0.0};
+    fast_b.velocity = {-10.0, 0.0};
+    std::vector<piz::CollisionBody2D> dynamic_pair{
+        {7, {{-5.25, -0.25}, {-4.75, 0.25}}, &fast_a, {0.25, 0.25}, 0.0},
+        {3, {{4.75, -0.25}, {5.25, 0.25}}, &fast_b, {0.25, 0.25}, 0.0}
+    };
+    const std::vector<piz::Aabb2D> dynamic_previous_bounds{
+        dynamic_pair[0].bounds, dynamic_pair[1].bounds};
+    const std::vector<piz::Vector2> dynamic_previous_positions{
+        fast_a.position, fast_b.position};
+    const std::vector<double> dynamic_previous_angles{0.0, 0.0};
+    fast_a.position = {5.0, 0.0};
+    fast_b.position = {-5.0, 0.0};
+    dynamic_pair[0].bounds = {{4.75, -0.25}, {5.25, 0.25}};
+    dynamic_pair[1].bounds = {{-5.25, -0.25}, {-4.75, 0.25}};
+    if (!pipeline.resolve_dynamic_sweeps(dynamic_pair, dynamic_previous_bounds,
+                                         dynamic_previous_positions,
+                                         dynamic_previous_angles, 1.0) ||
+        std::abs(fast_a.velocity.x + 10.0) > 1e-9 ||
+        std::abs(fast_b.velocity.x - 10.0) > 1e-9 ||
+        std::abs(fast_a.velocity.x + fast_b.velocity.x) > 1e-9 ||
+        fast_a.position.x >= fast_b.position.x)
+        throw std::runtime_error("Dynamic CCD must prevent tunneling and conserve equal-mass momentum");
+
+    // Unequal masses must receive inverse-mass-weighted impulses.
+    piz::RigidBody2D heavy_a;
+    piz::RigidBody2D light_b;
+    heavy_a.position = {-5.0, 0.0};
+    light_b.position = {5.0, 0.0};
+    heavy_a.velocity = {10.0, 0.0};
+    light_b.velocity = {-2.0, 0.0};
+    heavy_a.mass = 1.0;
+    light_b.mass = 3.0;
+    std::vector<piz::CollisionBody2D> unequal_pair{
+        {1, {{-5.25, -0.25}, {-4.75, 0.25}}, &heavy_a, {0.25, 0.25}, 0.0},
+        {2, {{4.75, -0.25}, {5.25, 0.25}}, &light_b, {0.25, 0.25}, 0.0}
+    };
+    const std::vector<piz::Aabb2D> unequal_bounds{
+        unequal_pair[0].bounds, unequal_pair[1].bounds};
+    const std::vector<piz::Vector2> unequal_positions{
+        heavy_a.position, light_b.position};
+    heavy_a.position = {5.0, 0.0};
+    light_b.position = {-5.0, 0.0};
+    unequal_pair[0].bounds = {{4.75, -0.25}, {5.25, 0.25}};
+    unequal_pair[1].bounds = {{-5.25, -0.25}, {-4.75, 0.25}};
+    const double momentum_before = heavy_a.mass * heavy_a.velocity.x +
+                                   light_b.mass * light_b.velocity.x;
+    if (!pipeline.resolve_dynamic_sweeps(unequal_pair, unequal_bounds,
+                                         unequal_positions,
+                                         dynamic_previous_angles, 1.0) ||
+        std::abs(heavy_a.velocity.x - (-8.0)) > 1e-8 ||
+        std::abs(light_b.velocity.x - 4.0) > 1e-8 ||
+        std::abs(heavy_a.mass * heavy_a.velocity.x +
+                 light_b.mass * light_b.velocity.x - momentum_before) > 1e-8)
+        throw std::runtime_error("Dynamic CCD must conserve momentum for unequal masses");
+
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},
         {1, {{0.5, 0.5}, {1.5, 1.5}}, &right}
