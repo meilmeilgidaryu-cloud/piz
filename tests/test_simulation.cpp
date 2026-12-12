@@ -3,6 +3,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 void test_simulation() {
     piz::Simulation simulation;
@@ -131,7 +132,11 @@ void test_simulation() {
         fast_world.rigid_bodies()[1].position.x > -0.749 ||
         fast_world.rigid_bodies()[1].position.x < -0.751 ||
         std::abs(fast_world.rigid_bodies()[1].velocity.x) > 1e-12)
-        throw std::runtime_error("Simulation CCD must prevent a fast body tunneling through a static wall");
+        throw std::runtime_error(
+            "Simulation CCD must prevent a fast body tunneling through a static wall; x=" +
+            std::to_string(fast_world.rigid_bodies()[1].position.x) +
+            ", vx=" + std::to_string(fast_world.rigid_bodies()[1].velocity.x) +
+            ", pipeline=" + (fast_world.last_collision_step_succeeded() ? "true" : "false"));
 
     bool invalid_body_rejected = false;
     try {
