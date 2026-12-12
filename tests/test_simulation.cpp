@@ -61,6 +61,31 @@ void test_simulation() {
     if (world.rigid_bodies().front().position.y != 0.0)
         throw std::runtime_error("Static rigid bodies must remain fixed");
 
+    // A symmetric box settling on a flat floor should not gain spurious spin.
+    piz::Simulation resting_world;
+    piz::RigidBody2D resting_floor;
+    resting_floor.position = {0.0, 0.0};
+    resting_floor.is_static = true;
+    resting_world.add_rigid_body(resting_floor, {5.0, 0.5});
+    piz::RigidBody2D falling_box;
+    falling_box.position = {0.0, 1.2};
+    auto& settled_box = resting_world.add_rigid_body(falling_box, {0.5, 0.5});
+    for (int step = 0; step < 600; ++step) {
+        resting_world.step();
+        if (!resting_world.last_collision_step_succeeded())
+            throw std::runtime_error("Resting contact simulation must remain valid");
+    }
+    if (!settled_box.position.is_finite() || !settled_box.velocity.is_finite() ||
+        !std::isfinite(settled_box.angle_radians) ||
+        !std::isfinite(settled_box.angular_velocity))
+        throw std::runtime_error("Resting contact state must remain finite");
+    if (std::abs(settled_box.angular_velocity) > 0.05 ||
+        std::abs(settled_box.angle_radians) > 0.05)
+        throw std::runtime_error("Symmetric two-point resting contact must not introduce artificial spin");
+    if (std::abs(settled_box.velocity.y) > 0.1 ||
+        settled_box.position.y < 0.9 || settled_box.position.y > 1.2)
+        throw std::runtime_error("Resting box must settle near the floor without persistent vertical jitter");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
