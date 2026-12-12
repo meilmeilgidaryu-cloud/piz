@@ -6,6 +6,7 @@
 #include <string>
 #include <cmath>
 #include <algorithm>
+#include <cwchar>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"PIZPhysicsWorkbench";
@@ -19,6 +20,11 @@ constexpr int kStepButton = 1002;
 constexpr int kResetButton = 1003;
 constexpr int kSpawnButton = 1004;
 constexpr int kAddBodyButton = 1005;
+constexpr int kMassEdit = 1006;
+constexpr int kVelocityXEdit = 1007;
+constexpr int kVelocityYEdit = 1008;
+constexpr int kApplyPropertiesButton = 1009;
+constexpr int kStaticToggleButton = 1010;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -27,6 +33,11 @@ HWND g_step_button = nullptr;
 HWND g_reset_button = nullptr;
 HWND g_spawn_button = nullptr;
 HWND g_add_body_button = nullptr;
+HWND g_mass_edit = nullptr;
+HWND g_velocity_x_edit = nullptr;
+HWND g_velocity_y_edit = nullptr;
+HWND g_apply_properties_button = nullptr;
+HWND g_static_toggle_button = nullptr;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
 UINT g_dpi = 96;
@@ -95,6 +106,30 @@ void set_button_font(HWND control) {
                      reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
 }
 
+void refresh_property_controls() {
+    const bool valid = g_selected_body >= 0 &&
+        static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size();
+    for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
+                         g_apply_properties_button, g_static_toggle_button}) {
+        if (control) ShowWindow(control, valid ? SW_SHOW : SW_HIDE);
+    }
+    if (!valid) return;
+    const auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
+    SetWindowTextW(g_mass_edit, std::to_wstring(body.mass).c_str());
+    SetWindowTextW(g_velocity_x_edit, std::to_wstring(body.velocity.x).c_str());
+    SetWindowTextW(g_velocity_y_edit, std::to_wstring(body.velocity.y).c_str());
+    SetWindowTextW(g_static_toggle_button, body.is_static ? L"Make dynamic" : L"Make static");
+}
+
+bool read_finite_edit(HWND control, double& value) {
+    wchar_t buffer[128]{};
+    GetWindowTextW(control, buffer, 128);
+    wchar_t* end = nullptr;
+    value = std::wcstod(buffer, &end);
+    while (end && *end == L' ') ++end;
+    return end != buffer && end && *end == L'\\0' && std::isfinite(value);
+}
+
 void layout_controls(HWND window) {
     RECT client{};
     GetClientRect(window, &client);
@@ -109,6 +144,18 @@ void layout_controls(HWND window) {
             y += ui_scale(kButtonHeight + kButtonGap);
         }
     }
+    const int field_y = ui_scale(660);
+    const int field_width = ui_scale(60);
+    const int field_height = ui_scale(25);
+    for (const auto& item : {std::pair<HWND, int>{g_mass_edit, x},
+                             {g_velocity_x_edit, x + ui_scale(70)},
+                             {g_velocity_y_edit, x + ui_scale(140)}}) {
+        if (item.first) MoveWindow(item.first, item.second, field_y, field_width, field_height, TRUE);
+    }
+    if (g_apply_properties_button)
+        MoveWindow(g_apply_properties_button, x, ui_scale(695), ui_scale(96), ui_scale(30), TRUE);
+    if (g_static_toggle_button)
+        MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(695), ui_scale(100), ui_scale(30), TRUE);
 }
 
 void draw_text(HDC dc, int x, int y, const std::wstring& value,
@@ -144,37 +191,31 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
 
     fill_rect(dc, RECT{0, ui_scale(68), panel_width(), area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
-    draw_text(dc, 24, 270, L"RIGID BODIES", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 288, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 18, true);
-    draw_text(dc, 24, 326, L"CONTACTS", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 344, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 18, true);
-    draw_text(dc, 24, 378, L"STATUS", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 398, g_running ? L"RUNNING" : L"PAUSED",
-              g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 17, true);
-    draw_text(dc, 24, 368, L"PARTICLES", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 390, std::to_wstring(g_simulation.particles().size()),
-              RGB(235, 241, 250), 20, true);
-    draw_text(dc, 24, 432, L"SIMULATED TIME", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 454, std::to_wstring(g_simulation.simulated_time()) + L" s",
-              RGB(235, 241, 250), 16, true);
-    draw_text(dc, 24, 496, L"FIXED STEP", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 518, L"1 / 120 s", RGB(235, 241, 250), 15, true);
-    draw_text(dc, 24, 558, L"SELECTED BODY", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 360, L"RIGID BODIES", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 378, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 16, true);
+    draw_text(dc, 24, 405, L"CONTACTS", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 423, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 16, true);
+    draw_text(dc, 24, 450, L"STATUS", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 468, g_running ? L"RUNNING" : L"PAUSED",
+              g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 15, true);
+    draw_text(dc, 112, 450, L"PARTICLES", RGB(128, 157, 190), 11);
+    draw_text(dc, 112, 468, std::to_wstring(g_simulation.particles().size()),
+              RGB(235, 241, 250), 15, true);
+    draw_text(dc, 24, 500, L"SIMULATED TIME", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 518, std::to_wstring(g_simulation.simulated_time()) + L" s",
+              RGB(235, 241, 250), 14, true);
+    draw_text(dc, 24, 548, L"FIXED STEP", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 566, L"1 / 120 s", RGB(235, 241, 250), 14, true);
+    draw_text(dc, 24, 610, L"BODY PROPERTIES", RGB(128, 157, 190), 11, true);
     if (g_selected_body >= 0 && static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
-        const auto& selected = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
-        draw_text(dc, 24, 578, L"Body " + std::to_wstring(g_selected_body + 1), RGB(235, 241, 250), 14, true);
-        draw_text(dc, 24, 600, L"Mass: " + std::to_wstring(selected.mass), RGB(190, 205, 224), 11);
-        draw_text(dc, 24, 620, L"Velocity: " + std::to_wstring(selected.velocity.x) + L", " +
-                  std::to_wstring(selected.velocity.y), RGB(190, 205, 224), 10);
-        draw_text(dc, 24, 640, selected.is_static ? L"STATIC" : L"DYNAMIC",
-                  RGB(235, 180, 110), 11, true);
+        draw_text(dc, 24, 630, L"Body " + std::to_wstring(g_selected_body + 1) +
+                  L"  |  Edit values below", RGB(235, 241, 250), 11, true);
     } else {
-        draw_text(dc, 24, 580, L"Click a body to inspect", RGB(160, 177, 198), 11);
+        draw_text(dc, 24, 632, L"Select a body in the viewport", RGB(160, 177, 198), 10);
     }
-    draw_text(dc, 24, 668, L"Arrows: velocity  +/-: mass", RGB(128, 157, 190), 9);
-    draw_text(dc, 24, 686, L"S: static toggle", RGB(128, 157, 190), 9);
-    draw_text(dc, 24, area.bottom - 58, L"5th-gen Core i3 target", RGB(128, 157, 190), 11);
-    draw_text(dc, 24, area.bottom - 38, L"CPU-only mode supported", RGB(128, 157, 190), 11);
+    draw_text(dc, 24, 640, L"MASS", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 94, 640, L"VELOCITY X", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 164, 640, L"VELOCITY Y", RGB(128, 157, 190), 9, true);
 
     RECT viewport{panel_width() + ui_scale(1), ui_scale(69), area.right - ui_scale(18), area.bottom - ui_scale(18)};
     fill_rect(dc, viewport, RGB(10, 15, 23));
@@ -324,9 +365,23 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g_add_body_button = CreateWindowExW(0, L"BUTTON", L"Add rigid body",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
             window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAddBodyButton)), nullptr, nullptr);
-        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button})
+        g_mass_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMassEdit)), nullptr, nullptr);
+        g_velocity_x_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kVelocityXEdit)), nullptr, nullptr);
+        g_velocity_y_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kVelocityYEdit)), nullptr, nullptr);
+        g_apply_properties_button = CreateWindowExW(0, L"BUTTON", L"Apply values", WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kApplyPropertiesButton)), nullptr, nullptr);
+        g_static_toggle_button = CreateWindowExW(0, L"BUTTON", L"Make static", WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStaticToggleButton)), nullptr, nullptr);
+        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button,
+                             g_apply_properties_button, g_static_toggle_button})
             set_button_font(control);
+        for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit})
+            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         layout_controls(window);
+        refresh_property_controls();
         SetTimer(window, kTimerId, 16, nullptr);
         return 0;
     case WM_SIZE:
@@ -336,7 +391,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         limits->ptMinTrackSize.x = ui_scale(1000);
-        limits->ptMinTrackSize.y = ui_scale(700);
+        limits->ptMinTrackSize.y = ui_scale(760);
         return 0;
     }
     case WM_DPICHANGED: {
@@ -362,12 +417,41 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             seed_scene();
             g_body_serial = 0;
             g_selected_body = -1;
+            refresh_property_controls();
             break;
         case kSpawnButton:
             add_particles(100);
             break;
         case kAddBodyButton:
             add_rigid_body();
+            break;
+        case kApplyPropertiesButton: {
+            if (g_selected_body < 0 ||
+                static_cast<std::size_t>(g_selected_body) >= g_simulation.rigid_bodies().size()) break;
+            double mass = 0.0, velocity_x = 0.0, velocity_y = 0.0;
+            if (read_finite_edit(g_mass_edit, mass) && mass > 0.0 && mass <= 1.0e9 &&
+                read_finite_edit(g_velocity_x_edit, velocity_x) &&
+                read_finite_edit(g_velocity_y_edit, velocity_y) &&
+                std::abs(velocity_x) <= 1.0e6 && std::abs(velocity_y) <= 1.0e6) {
+                auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
+                const double inertia_ratio = body.mass > 0.0 ? mass / body.mass : 1.0;
+                body.mass = mass;
+                body.moment_of_inertia = std::max(1.0e-6, body.moment_of_inertia * inertia_ratio);
+                body.velocity = {velocity_x, velocity_y};
+                refresh_property_controls();
+            } else {
+                MessageBoxW(window, L"Enter a positive mass and finite velocity values within the supported range.",
+                            L"Invalid body properties", MB_OK | MB_ICONWARNING);
+            }
+            break;
+        }
+        case kStaticToggleButton:
+            if (g_selected_body >= 0 &&
+                static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
+                auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
+                body.is_static = !body.is_static;
+                refresh_property_controls();
+            }
             break;
         default:
             return 0;
@@ -435,6 +519,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                 }
             }
         }
+        refresh_property_controls();
         InvalidateRect(window, nullptr, FALSE);
         return 0;
     }
