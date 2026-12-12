@@ -137,4 +137,99 @@ namespace piz {
            std::isfinite(a.angular_velocity) && std::isfinite(b.angular_velocity);
 }
 
+
+struct ContactImpulseState2D {
+    double normal{0.0};
+    double tangent{0.0};
+    double restitution_target{0.0};
+};
+
+[[nodiscard]] inline bool initialize_contact_impulse_state(
+    const RigidBody2D& a, const RigidBody2D& b,
+    const CollisionManifold2D& contact, double restitution,
+    ContactImpulseState2D& state) noexcept {
+    if (!contact.normal.is_finite() || !contact.point.is_finite() ||
+        !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
+        return false;
+    const double length_sq = contact.normal.length_squared();
+    if (!std::isfinite(length_sq) || length_sq < 1e-20) return false;
+    const Vector2 normal = contact.normal / std::sqrt(length_sq);
+    const Vector2 relative = velocity_at_point(b, contact.point) -
+                             velocity_at_point(a, contact.point);
+    const double speed = relative.x * normal.x + relative.y * normal.y;
+    if (!std::isfinite(speed)) return false;
+    state = {};
+    // Suppress restitution for low-speed resting contacts to avoid jitter.
+    if (speed < -1.0) state.restitution_target = -restitution * speed;
+    return true;
+}
+
+// Sequential-impulse constraint with accumulated, clamped normal and tangent impulses.
+[[nodiscard]] inline bool solve_accumulated_contact_impulse(
+    RigidBody2D& a, RigidBody2D& b, const CollisionManifold2D& contact,
+    double friction, ContactImpulseState2D& state) noexcept {
+    const double inv_mass_a = inverse_mass(a);
+    const double inv_mass_b = inverse_mass(b);
+    const double inv_inertia_a = inverse_inertia(a);
+    const double inv_inertia_b = inverse_inertia(b);
+    if (!contact.normal.is_finite() || !contact.point.is_finite() ||
+        !std::isfinite(friction) || friction < 0.0 ||
+        !std::isfinite(state.normal) || state.normal < 0.0 ||
+        !std::isfinite(state.tangent) || !std::isfinite(state.restitution_target) ||
+        !a.position.is_finite() || !b.position.is_finite() ||
+        !a.velocity.is_finite() || !b.velocity.is_finite() ||
+        !std::isfinite(a.angular_velocity) || !std::isfinite(b.angular_velocity))
+        return false;
+
+    const double length_sq = contact.normal.length_squared();
+    const double total_mass = inv_mass_a + inv_mass_b;
+    if (!std::isfinite(length_sq) || length_sq < 1e-20 ||
+        !std::isfinite(total_mass) || total_mass <= 0.0) return false;
+    const Vector2 normal = contact.normal / std::sqrt(length_sq);
+    const Vector2 ra = contact.point - a.position;
+    const Vector2 rb = contact.point - b.position;
+    const double ra_n = cross(ra, normal);
+    const double rb_n = cross(rb, normal);
+    const double normal_mass = total_mass + ra_n * ra_n * inv_inertia_a +
+                               rb_n * rb_n * inv_inertia_b;
+    if (!std::isfinite(normal_mass) || normal_mass <= 0.0) return false;
+
+    Vector2 relative = velocity_at_point(b, contact.point) -
+                       velocity_at_point(a, contact.point);
+    const double vn = relative.x * normal.x + relative.y * normal.y;
+    const double delta_normal = (state.restitution_target - vn) / normal_mass;
+    const double old_normal = state.normal;
+    state.normal = std::max(0.0, old_normal + delta_normal);
+    const double applied_normal = state.normal - old_normal;
+    const Vector2 normal_impulse = normal * applied_normal;
+    a.velocity = a.velocity - normal_impulse * inv_mass_a;
+    b.velocity += normal_impulse * inv_mass_b;
+    a.angular_velocity -= cross(ra, normal_impulse) * inv_inertia_a;
+    b.angular_velocity += cross(rb, normal_impulse) * inv_inertia_b;
+
+    const Vector2 tangent{-normal.y, normal.x};
+    relative = velocity_at_point(b, contact.point) -
+               velocity_at_point(a, contact.point);
+    const double ra_t = cross(ra, tangent);
+    const double rb_t = cross(rb, tangent);
+    const double tangent_mass = total_mass + ra_t * ra_t * inv_inertia_a +
+                                rb_t * rb_t * inv_inertia_b;
+    if (std::isfinite(tangent_mass) && tangent_mass > 0.0) {
+        const double vt = relative.x * tangent.x + relative.y * tangent.y;
+        const double delta_tangent = -vt / tangent_mass;
+        const double max_friction = friction * state.normal;
+        const double old_tangent = state.tangent;
+        state.tangent = std::clamp(old_tangent + delta_tangent,
+                                   -max_friction, max_friction);
+        const double applied_tangent = state.tangent - old_tangent;
+        const Vector2 friction_impulse = tangent * applied_tangent;
+        a.velocity = a.velocity - friction_impulse * inv_mass_a;
+        b.velocity += friction_impulse * inv_mass_b;
+        a.angular_velocity -= cross(ra, friction_impulse) * inv_inertia_a;
+        b.angular_velocity += cross(rb, friction_impulse) * inv_inertia_b;
+    }
+    return a.velocity.is_finite() && b.velocity.is_finite() &&
+           std::isfinite(a.angular_velocity) && std::isfinite(b.angular_velocity);
+}
+
 } // namespace piz

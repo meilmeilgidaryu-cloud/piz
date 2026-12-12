@@ -4,6 +4,7 @@
 #include "engine/collision_response.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -137,17 +138,36 @@ public:
             }
         }
 
+        std::vector<std::array<ContactImpulseState2D, 2>> impulse_states(contacts.size());
+        for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
+            const auto& contact = contacts[contact_index];
+            const std::size_t point_count = contact.manifold.point_count == 0
+                ? 1U : static_cast<std::size_t>(contact.manifold.point_count);
+            for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
+                CollisionManifold2D point_contact = contact.manifold;
+                if (contact.manifold.point_count != 0)
+                    point_contact.point = contact.manifold.contact_points[point_index];
+                if (!initialize_contact_impulse_state(
+                        *find_body(contact.body_a), *find_body(contact.body_b),
+                        point_contact, restitution, impulse_states[contact_index][point_index]))
+                    return false;
+            }
+        }
+
         for (std::size_t iteration = 0; iteration < iterations; ++iteration) {
-            for (const auto& contact : contacts) {
+            for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
+                const auto& contact = contacts[contact_index];
                 const std::size_t point_count = contact.manifold.point_count == 0
                     ? 1U : static_cast<std::size_t>(contact.manifold.point_count);
                 for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
                     CollisionManifold2D point_contact = contact.manifold;
                     if (contact.manifold.point_count != 0)
                         point_contact.point = contact.manifold.contact_points[point_index];
-                    (void)resolve_collision_impulse(
-                        *find_body(contact.body_a), *find_body(contact.body_b),
-                        point_contact, restitution, friction);
+                    if (!solve_accumulated_contact_impulse(
+                            *find_body(contact.body_a), *find_body(contact.body_b),
+                            point_contact, friction,
+                            impulse_states[contact_index][point_index]))
+                        return false;
                 }
             }
         }
