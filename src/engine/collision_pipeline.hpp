@@ -397,6 +397,160 @@ public:
         return true;
     }
 
+
+    // Advances translational motion through a globally time-ordered sequence of
+    // impacts. Velocities must already include this step's force integration;
+    // positions remain at their pre-step transforms on entry.
+    [[nodiscard]] bool advance_time_ordered_sweeps(
+        const std::vector<CollisionBody2D>& bodies,
+        const std::vector<Aabb2D>& initial_bounds,
+        const std::vector<double>& initial_angles,
+        double delta_seconds,
+        double restitution = 0.0) const {
+        if (bodies.size() != initial_bounds.size() ||
+            bodies.size() != initial_angles.size() ||
+            !std::isfinite(delta_seconds) || delta_seconds <= 0.0 ||
+            !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
+            return false;
+
+        std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
+        by_id.reserve(bodies.size());
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            if (bodies[i].body == nullptr || !is_valid(initial_bounds[i]) ||
+                !bodies[i].body->position.is_finite() ||
+                !bodies[i].body->velocity.is_finite() ||
+                !std::isfinite(initial_angles[i]) ||
+                !std::isfinite(bodies[i].body->angular_velocity))
+                return false;
+            by_id.emplace_back(bodies[i].id, i);
+        }
+        std::sort(by_id.begin(), by_id.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 1; i < by_id.size(); ++i)
+            if (by_id[i - 1].first == by_id[i].first) return false;
+
+        const auto bounds_at = [&](std::size_t i) {
+            const Vector2 offset = bodies[i].body->position -
+                                   initial_bounds[i].min -
+                                   Vector2{(initial_bounds[i].max.x - initial_bounds[i].min.x) * 0.5,
+                                           (initial_bounds[i].max.y - initial_bounds[i].min.y) * 0.5};
+            return Aabb2D{initial_bounds[i].min + offset,
+                          initial_bounds[i].max + offset};
+        };
+
+        double remaining = delta_seconds;
+        const std::size_t event_limit = std::min<std::size_t>(
+            4096, std::max<std::size_t>(32, bodies.size() * bodies.size() * 4));
+        std::size_t event_count = 0;
+        while (remaining > 1e-12) {
+            std::vector<BroadphaseProxy2D> proxies;
+            proxies.reserve(bodies.size());
+            for (std::size_t i = 0; i < bodies.size(); ++i) {
+                const Aabb2D current = bounds_at(i);
+                const auto& body = *bodies[i].body;
+                const Vector2 displacement = body.is_static
+                    ? Vector2{} : body.velocity * remaining;
+                const Aabb2D swept{
+                    {std::min(current.min.x, current.min.x + displacement.x),
+                     std::min(current.min.y, current.min.y + displacement.y)},
+                    {std::max(current.max.x, current.max.x + displacement.x),
+                     std::max(current.max.y, current.max.y + displacement.y)}};
+                proxies.push_back({bodies[i].id, swept});
+            }
+
+            std::vector<BroadphasePair2D> pairs;
+            if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+            bool found = false;
+            double earliest_seconds = remaining;
+            std::size_t hit_a = 0;
+            std::size_t hit_b = 0;
+            Vector2 hit_normal{};
+            for (const auto& pair : pairs) {
+                const auto ia_it = std::lower_bound(
+                    by_id.begin(), by_id.end(), pair.first,
+                    [](const auto& item, std::uint32_t id) { return item.first < id; });
+                const auto ib_it = std::lower_bound(
+                    by_id.begin(), by_id.end(), pair.second,
+                    [](const auto& item, std::uint32_t id) { return item.first < id; });
+                if (ia_it == by_id.end() || ib_it == by_id.end() ||
+                    ia_it->first != pair.first || ib_it->first != pair.second)
+                    return false;
+                const std::size_t ia = ia_it->second;
+                const std::size_t ib = ib_it->second;
+                const auto& a = *bodies[ia].body;
+                const auto& b = *bodies[ib].body;
+                if ((a.is_static && b.is_static) ||
+                    std::abs(a.angular_velocity) > 1e-10 ||
+                    std::abs(b.angular_velocity) > 1e-10)
+                    continue;
+
+                SweepHit2D hit;
+                if (!sweep_aabb(bounds_at(ia), bounds_at(ib),
+                                a.is_static ? Vector2{} : a.velocity * remaining,
+                                b.is_static ? Vector2{} : b.velocity * remaining, hit))
+                    continue;
+                const double candidate_seconds = hit.time * remaining;
+                const Vector2 center_delta = b.position - a.position;
+                Vector2 normal = hit.normal;
+                if (normal.x * center_delta.x + normal.y * center_delta.y < 0.0)
+                    normal = normal * -1.0;
+                const double relative_speed =
+                    (b.velocity.x - a.velocity.x) * normal.x +
+                    (b.velocity.y - a.velocity.y) * normal.y;
+                if (relative_speed >= -1e-12) continue;
+                if (!found || candidate_seconds < earliest_seconds - 1e-12) {
+                    found = true;
+                    earliest_seconds = candidate_seconds;
+                    hit_a = ia;
+                    hit_b = ib;
+                    hit_normal = normal;
+                }
+            }
+
+            const double advance_seconds = found ? earliest_seconds : remaining;
+            for (const auto& entry : bodies) {
+                auto& body = *entry.body;
+                if (!body.is_static)
+                    body.position += body.velocity * advance_seconds;
+            }
+            remaining -= advance_seconds;
+            if (!found) break;
+
+            auto& a = *bodies[hit_a].body;
+            auto& b = *bodies[hit_b].body;
+            const double inv_a = inverse_mass(a);
+            const double inv_b = inverse_mass(b);
+            const double denominator = inv_a + inv_b;
+            const double relative_speed =
+                (b.velocity.x - a.velocity.x) * hit_normal.x +
+                (b.velocity.y - a.velocity.y) * hit_normal.y;
+            if (relative_speed < 0.0 && denominator > 0.0) {
+                const double magnitude =
+                    -(1.0 + restitution) * relative_speed / denominator;
+                const Vector2 impulse = hit_normal * magnitude;
+                a.velocity = a.velocity - impulse * inv_a;
+                b.velocity += impulse * inv_b;
+            }
+            if (!a.position.is_finite() || !b.position.is_finite() ||
+                !a.velocity.is_finite() || !b.velocity.is_finite())
+                return false;
+            if (++event_count >= event_limit && remaining > 1e-12)
+                return false;
+        }
+
+        // Angular motion is integrated after the translational CCD pass. Any
+        // body rotating during this step is conservatively excluded from sweeps.
+        for (const auto& entry : bodies) {
+            auto& body = *entry.body;
+            if (!body.is_static) {
+                body.angle_radians += body.angular_velocity * delta_seconds;
+                if (!body.angle_radians || !std::isfinite(body.angle_radians))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     [[nodiscard]] bool step(const std::vector<CollisionBody2D>& bodies,
                             std::vector<CollisionContact2D>& contacts,
                             std::size_t solver_iterations = 1,

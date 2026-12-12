@@ -86,10 +86,8 @@ void Simulation::step() {
     }
 
     std::vector<Aabb2D> previous_bounds;
-    std::vector<Vector2> previous_positions;
     std::vector<double> previous_angles;
     previous_bounds.reserve(rigid_bodies_.size());
-    previous_positions.reserve(rigid_bodies_.size());
     previous_angles.reserve(rigid_bodies_.size());
     for (std::size_t i = 0; i < rigid_bodies_.size(); ++i) {
         const auto& body = rigid_bodies_[i];
@@ -100,13 +98,19 @@ void Simulation::step() {
                                  s * half.x + c * half.y};
         previous_bounds.push_back({body.position - world_half,
                                    body.position + world_half});
-        previous_positions.push_back(body.position);
         previous_angles.push_back(body.angle_radians);
     }
 
+    // Integrate forces into velocities first. The CCD scheduler then owns
+    // translational position advancement for the complete fixed time step.
     for (auto& body : rigid_bodies_) {
-        if (!body.is_static) body.apply_force(settings_.gravity * body.mass);
-        body.integrate(settings_.fixed_time_step);
+        if (!body.is_static) {
+            body.apply_force(settings_.gravity * body.mass);
+            body.velocity += body.linear_acceleration() * settings_.fixed_time_step;
+            body.angular_velocity +=
+                body.angular_acceleration() * settings_.fixed_time_step;
+        }
+        body.clear_forces();
     }
 
     std::vector<CollisionBody2D> collision_bodies;
@@ -114,31 +118,21 @@ void Simulation::step() {
     for (std::size_t i = 0; i < rigid_bodies_.size(); ++i) {
         const auto& body = rigid_bodies_[i];
         const auto half = rigid_body_half_extents_[i];
-        const double cosine = std::abs(std::cos(body.angle_radians));
-        const double sine = std::abs(std::sin(body.angle_radians));
-        const Vector2 world_half{
-            cosine * half.x + sine * half.y,
-            sine * half.x + cosine * half.y
-        };
         collision_bodies.push_back({
             static_cast<std::uint32_t>(i + 1),
-            {body.position - world_half, body.position + world_half},
+            previous_bounds[i],
             &rigid_bodies_[i],
             half,
             body.angle_radians
         });
     }
-    last_collision_step_succeeded_ = collision_pipeline_.resolve_static_sweeps(
-        collision_bodies, previous_bounds, previous_positions, previous_angles,
-        settings_.restitution);
+
+    last_collision_step_succeeded_ =
+        collision_pipeline_.advance_time_ordered_sweeps(
+            collision_bodies, previous_bounds, previous_angles,
+            settings_.fixed_time_step, settings_.restitution);
+
     if (last_collision_step_succeeded_) {
-        last_collision_step_succeeded_ = collision_pipeline_.resolve_dynamic_sweeps(
-            collision_bodies, previous_bounds, previous_positions, previous_angles,
-            settings_.restitution);
-    }
-    if (last_collision_step_succeeded_) {
-        // Sweeps may rewind fast bodies to their time of impact. Refresh bounds
-        // before the discrete narrow phase and impulse solver run.
         for (auto& entry : collision_bodies) {
             const auto half = entry.half_extents;
             const double c = std::abs(std::cos(entry.body->angle_radians));
@@ -147,6 +141,7 @@ void Simulation::step() {
                                      s * half.x + c * half.y};
             entry.bounds = {entry.body->position - world_half,
                             entry.body->position + world_half};
+            entry.angle_radians = entry.body->angle_radians;
         }
         last_collision_step_succeeded_ =
             collision_pipeline_.step(collision_bodies, collision_contacts_, 6,

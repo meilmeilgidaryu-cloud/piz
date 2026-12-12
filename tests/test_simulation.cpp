@@ -241,6 +241,36 @@ void test_simulation() {
             std::to_string(inelastic_results[0].velocity.x) +
             ", vx1=" + std::to_string(inelastic_results[1].velocity.x));
 
+
+    // Three-body chain impact: the first impact must be rescheduled so the
+    // transferred velocity can trigger a second impact in the same fixed step.
+    piz::SimulationSettings chain_settings{1.0, {0.0, 0.0}, 1};
+    chain_settings.restitution = 1.0;
+    piz::Simulation chain_world(chain_settings);
+    piz::RigidBody2D chain_left;
+    chain_left.position = {-5.0, 0.0};
+    chain_left.velocity = {10.0, 0.0};
+    piz::RigidBody2D chain_middle;
+    chain_middle.position = {0.0, 0.0};
+    piz::RigidBody2D chain_right;
+    chain_right.position = {5.0, 0.0};
+    chain_world.add_rigid_body(chain_left, {0.25, 0.25});
+    chain_world.add_rigid_body(chain_middle, {0.25, 0.25});
+    chain_world.add_rigid_body(chain_right, {0.25, 0.25});
+    chain_world.step();
+    const auto& chain_results = chain_world.rigid_bodies();
+    if (!chain_world.last_collision_step_succeeded() ||
+        std::abs(chain_results[0].velocity.x) > 1e-7 ||
+        std::abs(chain_results[1].velocity.x) > 1e-7 ||
+        std::abs(chain_results[2].velocity.x - 10.0) > 1e-7 ||
+        chain_results[0].position.x >= chain_results[1].position.x ||
+        chain_results[1].position.x >= chain_results[2].position.x)
+        throw std::runtime_error(
+            "Time-ordered CCD must propagate a chain impact within one fixed step; " +
+            std::to_string(chain_results[0].velocity.x) + ", " +
+            std::to_string(chain_results[1].velocity.x) + ", " +
+            std::to_string(chain_results[2].velocity.x));
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
