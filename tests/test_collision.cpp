@@ -4,6 +4,18 @@
 #include <limits>
 #include <stdexcept>
 
+namespace {
+void require_finite_obb_manifold(const piz::CollisionManifold2D& manifold) {
+    if (manifold.point_count == 0 || manifold.point_count > 2 ||
+        !manifold.normal.is_finite() || !manifold.point.is_finite() ||
+        !std::isfinite(manifold.penetration) || manifold.penetration < 0.0)
+        throw std::runtime_error("OBB manifold must contain a finite valid contact set");
+    for (std::size_t i = 0; i < manifold.point_count; ++i)
+        if (!manifold.contact_points[i].is_finite())
+            throw std::runtime_error("OBB contact points must be finite");
+}
+} // namespace
+
 void test_collision() {
     piz::CollisionManifold2D manifold;
     const piz::CircleShape2D a{{0.0, 0.0}, 1.0};
@@ -11,8 +23,8 @@ void test_collision() {
     if (!piz::collide(a, b, manifold))
         throw std::runtime_error("Overlapping circles must collide");
     if (std::abs(manifold.penetration - 0.5) > 1e-12 ||
-        manifold.normal.x < 0.999)
-        throw std::runtime_error("Circle manifold must report penetration and normal");
+        manifold.normal.x < 0.999 || manifold.point_count != 1)
+        throw std::runtime_error("Circle manifold must report penetration, normal and one point");
 
     const piz::CircleShape2D touching{{2.0, 0.0}, 1.0};
     if (!piz::collide(a, touching, manifold) || manifold.penetration != 0.0)
@@ -28,7 +40,7 @@ void test_collision() {
     const piz::Aabb2D box_b{{1.5, 0.5}, {3.0, 1.5}};
     if (!piz::collide(box_a, box_b, manifold) ||
         std::abs(manifold.penetration - 0.5) > 1e-12 ||
-        manifold.normal.x < 0.999)
+        manifold.normal.x < 0.999 || manifold.point_count != 1)
         throw std::runtime_error("AABB overlap manifold is incorrect");
     const piz::Aabb2D box_touch{{2.0, 0.0}, {3.0, 1.0}};
     if (!piz::collide(box_a, box_touch, manifold) || manifold.penetration != 0.0)
@@ -43,16 +55,18 @@ void test_collision() {
         manifold.penetration <= 0.0 || !manifold.normal.is_finite() ||
         manifold.normal.x <= 0.0)
         throw std::runtime_error("Overlapping OBBs must produce a correctly oriented manifold");
+    require_finite_obb_manifold(manifold);
+
     const piz::OrientedBox2D obb_touch{{-2.0 + 4.0 * std::cos(0.35),
                                         1.0 + 4.0 * std::sin(0.35)},
                                        {2.0, 0.25}, 0.35};
     if (!piz::collide(obb_a, obb_touch, manifold) ||
         std::abs(manifold.penetration) > 1e-10)
         throw std::runtime_error("Touching OBBs must report zero penetration");
-    const piz::OrientedBox2D obb_far{{-2.0 - 0.0 * std::sin(0.35),
-                                      1.0 + 0.6}, {2.0, 0.25}, 0.35};
+    const piz::OrientedBox2D obb_far{{-2.0, 1.6}, {2.0, 0.25}, 0.35};
     if (piz::collide(obb_a, obb_far, manifold))
         throw std::runtime_error("Separated OBBs must not collide");
+
     const piz::OrientedBox2D face_a{{0.0, 0.0}, {1.0, 1.0}, 0.0};
     const piz::OrientedBox2D face_b{{1.5, 0.0}, {1.0, 1.0}, 0.0};
     if (!piz::collide(face_a, face_b, manifold) ||
@@ -64,6 +78,26 @@ void test_collision() {
         std::abs(manifold.contact_points[0].y -
                  manifold.contact_points[1].y) < 1.0)
         throw std::runtime_error("Face-to-face OBB collision must produce two clipped contact points");
+
+    // Swapping input order must swap the normal while preserving the world-space manifold.
+    piz::CollisionManifold2D reversed_manifold;
+    if (!piz::collide(face_b, face_a, reversed_manifold) ||
+        reversed_manifold.point_count != 2 ||
+        reversed_manifold.normal.x >= -0.999 ||
+        (reversed_manifold.point - manifold.point).length_squared() > 1e-18)
+        throw std::runtime_error("Reversing OBB order must reverse the normal without moving contacts");
+    require_finite_obb_manifold(reversed_manifold);
+
+    // Exercise clipping when SAT selects B's reference face (different orientations).
+    const double angle = 0.5235987755982988;
+    const piz::OrientedBox2D rotated_a{{0.0, 0.0}, {1.5, 0.35}, angle};
+    const piz::OrientedBox2D rotated_b{
+        rotated_a.center + piz::Vector2{std::cos(angle), std::sin(angle)} * 2.4,
+        {1.5, 0.35}, angle};
+    if (!piz::collide(rotated_a, rotated_b, manifold) ||
+        manifold.point_count != 2 || manifold.normal.x <= 0.0)
+        throw std::runtime_error("Rotated parallel OBB faces must produce two contacts");
+    require_finite_obb_manifold(manifold);
 
     const piz::OrientedBox2D invalid_obb{{0.0, 0.0}, {0.0, 1.0}, 0.0};
     if (piz::collide(invalid_obb, obb_a, manifold))
