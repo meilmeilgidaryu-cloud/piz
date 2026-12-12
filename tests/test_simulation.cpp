@@ -271,6 +271,34 @@ void test_simulation() {
             std::to_string(chain_results[1].velocity.x) + ", " +
             std::to_string(chain_results[2].velocity.x));
 
+
+    // Reversing insertion order must preserve the same spatial chain result.
+    piz::Simulation reversed_chain_world(chain_settings);
+    reversed_chain_world.add_rigid_body(chain_right, {0.25, 0.25});
+    reversed_chain_world.add_rigid_body(chain_middle, {0.25, 0.25});
+    reversed_chain_world.add_rigid_body(chain_left, {0.25, 0.25});
+    reversed_chain_world.step();
+    const auto& reversed_chain = reversed_chain_world.rigid_bodies();
+    const double chain_momentum =
+        chain_results[0].mass * chain_results[0].velocity.x +
+        chain_results[1].mass * chain_results[1].velocity.x +
+        chain_results[2].mass * chain_results[2].velocity.x;
+    const double reversed_chain_momentum =
+        reversed_chain[0].mass * reversed_chain[0].velocity.x +
+        reversed_chain[1].mass * reversed_chain[1].velocity.x +
+        reversed_chain[2].mass * reversed_chain[2].velocity.x;
+    if (!reversed_chain_world.last_collision_step_succeeded() ||
+        std::abs(reversed_chain[0].velocity.x - 10.0) > 1e-7 ||
+        std::abs(reversed_chain[1].velocity.x) > 1e-7 ||
+        std::abs(reversed_chain[2].velocity.x) > 1e-7 ||
+        std::abs(reversed_chain[0].position.x - chain_results[2].position.x) > 1e-7 ||
+        std::abs(reversed_chain[1].position.x - chain_results[1].position.x) > 1e-7 ||
+        std::abs(reversed_chain[2].position.x - chain_results[0].position.x) > 1e-7 ||
+        std::abs(chain_momentum - 10.0) > 1e-7 ||
+        std::abs(reversed_chain_momentum - chain_momentum) > 1e-7)
+        throw std::runtime_error(
+            "Time-ordered chain CCD must preserve momentum and insertion-order independence");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
