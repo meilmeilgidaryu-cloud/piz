@@ -29,6 +29,12 @@ public:
     [[nodiscard]] const std::vector<RigidBody2D>& rigid_bodies() const noexcept {
         return rigid_bodies_;
     }
+    [[nodiscard]] std::vector<RigidBody2D>& rigid_bodies() noexcept {
+        return rigid_bodies_;
+    }
+    [[nodiscard]] const std::vector<Vector2>& rigid_body_half_extents() const noexcept {
+        return rigid_body_half_extents_;
+    }
     [[nodiscard]] const std::vector<CollisionContact2D>& collision_contacts() const noexcept {
         return collision_contacts_;
     }

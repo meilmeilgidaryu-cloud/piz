@@ -13,9 +13,18 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 - C++20 / CMake and a native Win32 desktop workbench
 - Fixed-step simulation clock, particles and rigid bodies
 - Uniform-grid broadphase, AABB narrowphase, sequential impulses and penetration correction
-- Interactive particle scene with play/pause, single-step, reset and particle spawning
-- Unit and integration tests
+- GUI scene with selectable oriented rigid-body visuals, contact markers, pan/zoom, body creation and basic mass/static-state editing
+- Unit and integration tests plus repeatable CSV performance benchmarks
 - GitHub-hosted Windows x64 Actions build and artifacts
+
+## Workbench controls
+- Play/Pause, single simulation step, reset, add particles and add rigid body
+- Left-click a rigid body to select it; selected body is outlined
+- Mouse wheel zooms around the cursor; middle mouse drag pans the scene
+- `S` toggles static/dynamic on the selected body
+- `+` / `-` adjusts selected dynamic-body mass
+- Arrow keys change the selected dynamic body's velocity
+- Red markers show the most recently detected rigid-body contact points
 
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.

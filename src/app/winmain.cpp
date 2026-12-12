@@ -1,6 +1,7 @@
 #include "engine/simulation.hpp"
 
 #include <windows.h>
+#include <windowsx.h>
 
 #include <string>
 
