@@ -1,0 +1,57 @@
+#include "engine/broadphase.hpp"
+
+#include <stdexcept>
+#include <vector>
+
+namespace {
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+}
+
+void test_broadphase() {
+    piz::UniformGridBroadphase2D grid(1.0, 16);
+    std::vector<piz::BroadphasePair2D> pairs;
+    const std::vector<piz::BroadphaseProxy2D> proxies{
+        {9, {{-1.2, -0.2}, {0.2, 0.2}}},
+        {2, {{-0.5, -0.5}, {0.5, 0.5}}},
+        {7, {{4.0, 4.0}, {4.5, 4.5}}},
+        {12, {{-1.0, -1.0}, {1.0, 1.0}}}
+    };
+    require(grid.compute_pairs(proxies, pairs), "Valid proxies must be accepted");
+    require(std::is_sorted(pairs.begin(), pairs.end()), "Pairs must be deterministic and sorted");
+    require(std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
+            "Pairs must not contain duplicates");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{2, 9}) != pairs.end(),
+            "Overlapping negative-coordinate proxies must be paired");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{2, 12}) != pairs.end(),
+            "Multi-cell proxies must produce candidate pairs");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{7, 9}) == pairs.end(),
+            "Distant proxies must not share grid candidates");
+
+    piz::UniformGridBroadphase2D limited(1.0, 1);
+    const std::vector<piz::BroadphaseProxy2D> oversized{
+        {1, {{-100.0, -100.0}, {100.0, 100.0}}},
+        {3, {{50.0, 50.0}, {51.0, 51.0}}},
+        {5, {{500.0, 500.0}, {501.0, 501.0}}}
+    };
+    require(limited.compute_pairs(oversized, pairs), "Oversized proxies must use fallback");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 3}) != pairs.end(),
+            "Fallback must retain possible pairs");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 5}) != pairs.end(),
+            "Fallback must conservatively pair with distant proxies");
+
+    const std::vector<piz::BroadphaseProxy2D> duplicate_ids{
+        {4, {{0.0, 0.0}, {1.0, 1.0}}},
+        {4, {{2.0, 2.0}, {3.0, 3.0}}}
+    };
+    require(!grid.compute_pairs(duplicate_ids, pairs), "Duplicate IDs must be rejected");
+    require(pairs.empty(), "Failed computation must leave no stale pairs");
+
+    const std::vector<piz::BroadphaseProxy2D> invalid{
+        {1, {{2.0, 0.0}, {1.0, 1.0}}}
+    };
+    require(!grid.compute_pairs(invalid, pairs), "Invalid bounds must be rejected");
+    require(!piz::UniformGridBroadphase2D(0.0).compute_pairs({}, pairs),
+            "Zero cell size must be rejected");
+}

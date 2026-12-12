@@ -43,6 +43,7 @@ if(PIZ_BUILD_TESTS)
         tests/test_rigid_body.cpp
         tests/test_collision.cpp
         tests/test_collision_response.cpp
+        tests/test_broadphase.cpp
     )
     target_link_libraries(piz_engine_tests PRIVATE piz_engine)
     add_test(NAME piz_engine_tests COMMAND piz_engine_tests)
