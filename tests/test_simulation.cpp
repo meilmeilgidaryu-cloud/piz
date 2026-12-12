@@ -204,6 +204,28 @@ void test_simulation() {
             ", vx1=" + std::to_string(unequal_results[1].velocity.x) +
             ", p=" + std::to_string(final_momentum));
 
+    // Inelastic dynamic impact verifies restitution is applied consistently by CCD.
+    piz::SimulationSettings inelastic_settings{1.0, {0.0, 0.0}, 1};
+    inelastic_settings.restitution = 0.5;
+    piz::Simulation inelastic_world(inelastic_settings);
+    piz::RigidBody2D inelastic_left;
+    inelastic_left.position = {-5.0, 0.0};
+    inelastic_left.velocity = {10.0, 0.0};
+    piz::RigidBody2D inelastic_right;
+    inelastic_right.position = {5.0, 0.0};
+    inelastic_right.velocity = {-10.0, 0.0};
+    inelastic_world.add_rigid_body(inelastic_left, {0.25, 0.25});
+    inelastic_world.add_rigid_body(inelastic_right, {0.25, 0.25});
+    inelastic_world.step();
+    const auto& inelastic_results = inelastic_world.rigid_bodies();
+    if (!inelastic_world.last_collision_step_succeeded() ||
+        std::abs(inelastic_results[0].velocity.x + 5.0) > 1e-7 ||
+        std::abs(inelastic_results[1].velocity.x - 5.0) > 1e-7)
+        throw std::runtime_error(
+            "Inelastic dynamic CCD must honor restitution=0.5; vx0=" +
+            std::to_string(inelastic_results[0].velocity.x) +
+            ", vx1=" + std::to_string(inelastic_results[1].velocity.x));
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
