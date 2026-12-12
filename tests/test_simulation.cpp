@@ -185,7 +185,7 @@ void test_simulation() {
     if (!reversed_dynamic_world.last_collision_step_succeeded() ||
         std::abs(reversed_results[0].velocity.x - 10.0) > 1e-8 ||
         std::abs(reversed_results[1].velocity.x + 10.0) > 1e-8 ||
-        reversed_results[0].position.x >= reversed_results[1].position.x)
+        reversed_results[0].position.x <= reversed_results[1].position.x)
         throw std::runtime_error(
             "Dynamic CCD must be independent of body insertion order; vx0=" +
             std::to_string(reversed_results[0].velocity.x) +
