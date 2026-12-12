@@ -29,7 +29,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 
 ## Current continuous-collision limits
 
-CCD currently handles translational AABB sweeps only. Rotating-shape sweeps are deferred to the discrete SAT path; angular impact impulses are not yet part of CCD. Static sweeps select one earliest obstacle per moving body, while dynamic sweeps resolve one impact per candidate pair. This is not yet a global multi-impact event queue, so chain collisions within a single large timestep remain a known limitation. Use smaller fixed timesteps for scenes with dense high-speed interactions until event scheduling is implemented.
+CCD now advances translational motion through a globally time-ordered impact loop. After each impact, the remaining portion of the fixed step is reswept so transferred velocity can trigger further impacts (including simple multi-body chains). Rotating-shape sweeps and angular impact impulses are still deferred to the discrete OBB SAT path. The scheduler has a bounded event budget and reports failure if that budget is exhausted; dense or highly constrained high-speed scenes still require additional stress testing.
 
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.
@@ -48,4 +48,4 @@ Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for
 All automated builds and tests use GitHub-hosted Windows runners. Self-hosted runners are not used.
 
 ## Roadmap
-Implement a global multi-impact CCD event queue and rotational CCD, improve multi-contact stability, add high-fidelity geometry, develop optional Direct3D 11 compute, and substantially advance the GUI with experiment controls, visualization, plots and export. Fluids, waves, gravity and electromagnetism will be separate testable modules with documented units.
+Add rotational CCD and angular impact impulses, stress-test the bounded multi-impact scheduler, improve multi-contact stability, add high-fidelity geometry, develop optional Direct3D 11 compute, and substantially advance the GUI with experiment controls, visualization, plots and export. Fluids, waves, gravity and electromagnetism will be separate testable modules with documented units.
