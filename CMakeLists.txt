@@ -49,3 +49,6 @@ if(PIZ_BUILD_TESTS)
     target_link_libraries(piz_engine_tests PRIVATE piz_engine)
     add_test(NAME piz_engine_tests COMMAND piz_engine_tests)
 endif()
+
+add_executable(piz_engine_benchmarks benchmarks/benchmark_main.cpp)
+target_link_libraries(piz_engine_benchmarks PRIVATE piz_engine)

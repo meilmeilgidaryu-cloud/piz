@@ -31,6 +31,10 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Run informational performance benchmark
+        shell: pwsh
+        run: ./build/Release/piz_engine_benchmarks.exe
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -38,5 +42,6 @@ jobs:
           path: |
             build/Release/piz_desktop.exe
             build/Release/piz_engine_tests.exe
+            build/Release/piz_engine_benchmarks.exe
           if-no-files-found: warn
           retention-days: 14
