@@ -368,7 +368,15 @@ public:
             const double safe_time = std::max(0.0, hit.time - 1e-7);
             a.body->position = previous_positions[ia] + displacement_a * safe_time;
             b.body->position = previous_positions[ib] + displacement_b * safe_time;
-            const Vector2 normal = hit.normal; // ordered from lower ID (A) to B
+            // Enforce the documented A-to-B normal convention from the
+            // pre-step center ordering. This also protects impulse direction
+            // if a slab-axis tie selects the opposite face.
+            Vector2 normal = hit.normal;
+            const Vector2 initial_center_delta =
+                previous_positions[ib] - previous_positions[ia];
+            if (normal.x * initial_center_delta.x +
+                normal.y * initial_center_delta.y < 0.0)
+                normal = normal * -1.0;
             const double relative_speed =
                 (b.body->velocity.x - a.body->velocity.x) * normal.x +
                 (b.body->velocity.y - a.body->velocity.y) * normal.y;
