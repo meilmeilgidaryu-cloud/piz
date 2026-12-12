@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <algorithm>
 #include <string>
 
 namespace {
@@ -57,7 +56,9 @@ void layout_controls(HWND window) {
     GetClientRect(window, &client);
     const int x = 24;
     int y = 116;
-    const int width = std::max(120, std::min(kButtonWidth, kPanelWidth - 48));
+    const int available_width = kPanelWidth - 48;
+    const int button_width = available_width < kButtonWidth ? available_width : kButtonWidth;
+    const int width = button_width > 120 ? button_width : 120;
     for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button}) {
         if (control) {
             MoveWindow(control, x, y, width, kButtonHeight, TRUE);
@@ -93,7 +94,8 @@ void paint_workbench(HDC dc, const RECT& area) {
     fill_rect(dc, RECT{0, 0, area.right, 68}, RGB(23, 31, 45));
     draw_text(dc, 24, 15, L"PIZ", RGB(105, 190, 255), 25, true);
     draw_text(dc, 82, 23, L"PHYSICS WORKBENCH", RGB(232, 239, 248), 16, true);
-    draw_text(dc, std::max(360, area.right - 230), 25,
+    const int header_status_x = area.right - 230 > 360 ? area.right - 230 : 360;
+    draw_text(dc, header_status_x, 25,
               L"CPU REFERENCE  |  120 Hz", RGB(145, 164, 188), 12, true);
 
     fill_rect(dc, RECT{0, 68, kPanelWidth, area.bottom}, RGB(25, 33, 47));
@@ -237,8 +239,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         HDC target = BeginPaint(window, &paint);
         RECT area{};
         GetClientRect(window, &area);
-        const int width = std::max(1, area.right);
-        const int height = std::max(1, area.bottom);
+        const int width = area.right > 1 ? area.right : 1;
+        const int height = area.bottom > 1 ? area.bottom : 1;
         HDC buffer = CreateCompatibleDC(target);
         HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
         HGDIOBJ old_bitmap = SelectObject(buffer, bitmap);
