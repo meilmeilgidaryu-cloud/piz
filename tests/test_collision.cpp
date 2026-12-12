@@ -131,8 +131,8 @@ void test_collision() {
     if (!piz::sweep_aabb(sweep_static, sweep_leftward, {}, {6.0, 0.0},
                          sweep_hit) ||
         std::abs(sweep_hit.time - 0.5) > 1e-12 ||
-        sweep_hit.normal.x < 0.999 || std::abs(sweep_hit.normal.y) > 1e-12)
-        throw std::runtime_error("Swept AABB must handle negative starting coordinates");
+        sweep_hit.normal.x > -0.999 || std::abs(sweep_hit.normal.y) > 1e-12)
+        throw std::runtime_error("Swept AABB must handle negative starting coordinates with a -X normal");
 
     // Corner grazing is a valid time-of-impact event, not a missed collision.
     const piz::Aabb2D sweep_corner{{-2.0, 2.0}, {-1.0, 3.0}};
