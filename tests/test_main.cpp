@@ -7,6 +7,7 @@ void test_rigid_body();
 void test_collision();
 void test_collision_response();
 void test_broadphase();
+void test_collision_pipeline();
 
 int main() {
     try {
@@ -16,6 +17,7 @@ int main() {
         test_collision();
         test_collision_response();
         test_broadphase();
+        test_collision_pipeline();
         std::cout << "All PIZ engine tests passed.\n";
         return 0;
     } catch (const std::exception& error) {
