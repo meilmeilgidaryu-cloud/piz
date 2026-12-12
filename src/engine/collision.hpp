@@ -3,6 +3,7 @@
 #include "engine/vector2.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace piz {
@@ -15,6 +16,12 @@ struct CircleShape2D {
 struct Aabb2D {
     Vector2 min{};
     Vector2 max{};
+};
+
+struct OrientedBox2D {
+    Vector2 center{};
+    Vector2 half_extents{0.5, 0.5};
+    double angle_radians{0.0};
 };
 
 struct CollisionManifold2D {
@@ -31,6 +38,12 @@ struct CollisionManifold2D {
 [[nodiscard]] inline bool is_valid(const Aabb2D& box) noexcept {
     return box.min.is_finite() && box.max.is_finite() &&
            box.min.x <= box.max.x && box.min.y <= box.max.y;
+}
+
+[[nodiscard]] inline bool is_valid(const OrientedBox2D& box) noexcept {
+    return box.center.is_finite() && box.half_extents.is_finite() &&
+           box.half_extents.x > 0.0 && box.half_extents.y > 0.0 &&
+           std::isfinite(box.angle_radians);
 }
 
 [[nodiscard]] inline bool collide(const CircleShape2D& a,
@@ -72,6 +85,62 @@ struct CollisionManifold2D {
     const Vector2 overlap_max{std::min(a.max.x, b.max.x), std::min(a.max.y, b.max.y)};
     manifold.point = (overlap_min + overlap_max) * 0.5;
     return true;
+}
+
+[[nodiscard]] inline bool collide(const OrientedBox2D& a,
+                                  const OrientedBox2D& b,
+                                  CollisionManifold2D& manifold) noexcept {
+    if (!is_valid(a) || !is_valid(b)) return false;
+
+    const auto axes_for = [](double angle) noexcept {
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        return std::array<Vector2, 2>{{{c, s}, {-s, c}}};
+    };
+    const auto axes_a = axes_for(a.angle_radians);
+    const auto axes_b = axes_for(b.angle_radians);
+    const Vector2 delta = b.center - a.center;
+    double minimum_overlap = INFINITY;
+    Vector2 best_axis{1.0, 0.0};
+
+    const auto test_axis = [&](const Vector2& axis) noexcept {
+        const double distance = std::abs(delta.x * axis.x + delta.y * axis.y);
+        const double radius_a =
+            a.half_extents.x * std::abs(axes_a[0].x * axis.x + axes_a[0].y * axis.y) +
+            a.half_extents.y * std::abs(axes_a[1].x * axis.x + axes_a[1].y * axis.y);
+        const double radius_b =
+            b.half_extents.x * std::abs(axes_b[0].x * axis.x + axes_b[0].y * axis.y) +
+            b.half_extents.y * std::abs(axes_b[1].x * axis.x + axes_b[1].y * axis.y);
+        const double overlap = radius_a + radius_b - distance;
+        if (!std::isfinite(overlap) || overlap < 0.0) return false;
+        if (overlap < minimum_overlap) {
+            minimum_overlap = overlap;
+            best_axis = (delta.x * axis.x + delta.y * axis.y) >= 0.0
+                ? axis : axis * -1.0;
+        }
+        return true;
+    };
+
+    for (const auto& axis : axes_a)
+        if (!test_axis(axis)) return false;
+    for (const auto& axis : axes_b)
+        if (!test_axis(axis)) return false;
+
+    const auto support = [](const OrientedBox2D& box,
+                            const std::array<Vector2, 2>& axes,
+                            const Vector2& direction) noexcept {
+        const double sx = (axes[0].x * direction.x + axes[0].y * direction.y) >= 0.0
+            ? box.half_extents.x : -box.half_extents.x;
+        const double sy = (axes[1].x * direction.x + axes[1].y * direction.y) >= 0.0
+            ? box.half_extents.y : -box.half_extents.y;
+        return box.center + axes[0] * sx + axes[1] * sy;
+    };
+
+    manifold.normal = best_axis;
+    manifold.penetration = minimum_overlap;
+    manifold.point = (support(a, axes_a, best_axis) +
+                      support(b, axes_b, best_axis * -1.0)) * 0.5;
+    return manifold.point.is_finite() && std::isfinite(manifold.penetration);
 }
 
 } // namespace piz

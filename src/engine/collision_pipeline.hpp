@@ -16,6 +16,12 @@ struct CollisionBody2D {
     std::uint32_t id{0};
     Aabb2D bounds{};
     RigidBody2D* body{nullptr};
+    Vector2 half_extents{};
+    double angle_radians{0.0};
+
+    [[nodiscard]] bool has_oriented_shape() const noexcept {
+        return half_extents.x > 0.0 && half_extents.y > 0.0;
+    }
 };
 
 struct CollisionContact2D {
@@ -38,7 +44,14 @@ public:
         proxies.reserve(bodies.size());
         by_id.reserve(bodies.size());
         for (const auto& entry : bodies) {
-            if (entry.body == nullptr || !is_valid(entry.bounds)) return false;
+            if (entry.body == nullptr || !is_valid(entry.bounds) ||
+                !std::isfinite(entry.angle_radians) ||
+                (entry.has_oriented_shape() &&
+                 !is_valid(OrientedBox2D{entry.body->position, entry.half_extents,
+                                         entry.angle_radians})) ||
+                ((entry.half_extents.x != 0.0 || entry.half_extents.y != 0.0) &&
+                 !entry.has_oriented_shape()))
+                return false;
             proxies.push_back({entry.id, entry.bounds});
             by_id.emplace_back(entry.id, &entry);
         }
@@ -62,8 +75,13 @@ public:
             const auto* b = find_body(pair.second);
             if (a == nullptr || b == nullptr) return false;
             CollisionManifold2D manifold{};
-            if (collide(a->bounds, b->bounds, manifold))
-                contacts.push_back({pair.first, pair.second, manifold});
+            const bool has_obb = a->has_oriented_shape() && b->has_oriented_shape();
+            const bool collided = has_obb
+                ? collide(OrientedBox2D{a->body->position, a->half_extents, a->angle_radians},
+                          OrientedBox2D{b->body->position, b->half_extents, b->angle_radians},
+                          manifold)
+                : collide(a->bounds, b->bounds, manifold);
+            if (collided) contacts.push_back({pair.first, pair.second, manifold});
         }
         return true;
     }
@@ -118,7 +136,6 @@ public:
                     contact.manifold, restitution, friction);
             }
         }
-        // Detection geometry is a snapshot; positional correction is applied once.
         for (const auto& contact : contacts) {
             if (!correct_collision_positions(
                     *find_body(contact.body_a), *find_body(contact.body_b),

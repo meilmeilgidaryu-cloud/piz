@@ -101,7 +101,9 @@ void Simulation::step() {
         collision_bodies.push_back({
             static_cast<std::uint32_t>(i + 1),
             {body.position - world_half, body.position + world_half},
-            &rigid_bodies_[i]
+            &rigid_bodies_[i],
+            half,
+            body.angle_radians
         });
     }
     last_collision_step_succeeded_ =

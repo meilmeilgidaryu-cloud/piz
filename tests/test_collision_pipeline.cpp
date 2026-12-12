@@ -39,6 +39,37 @@ void test_collision_pipeline() {
     if (!(left.position.x < -0.5 && right.position.x > 0.5))
         throw std::runtime_error("Pipeline must apply penetration position correction");
 
+    piz::RigidBody2D thin_a;
+    piz::RigidBody2D thin_b;
+    const double angle = 0.7853981633974483;
+    thin_a.position = {-3.0, -2.0};
+    thin_b.position = thin_a.position + piz::Vector2{-0.5, 0.5};
+    const piz::Vector2 half{2.0, 0.1};
+    const auto bounds_for = [&](const piz::RigidBody2D& body) {
+        const double c = std::abs(std::cos(angle));
+        const double s = std::abs(std::sin(angle));
+        const piz::Vector2 world{c * half.x + s * half.y,
+                                 s * half.x + c * half.y};
+        return piz::Aabb2D{body.position - world, body.position + world};
+    };
+    const std::vector<piz::CollisionBody2D> rotated_candidates{
+        {1, bounds_for(thin_a), &thin_a, half, angle},
+        {2, bounds_for(thin_b), &thin_b, half, angle}
+    };
+    if (!pipeline.detect(rotated_candidates, contacts) || !contacts.empty())
+        throw std::runtime_error("OBB narrowphase must reject AABB-only overlap candidates");
+
+    thin_b.position = thin_a.position + piz::Vector2{0.0, 0.1};
+    const auto touching_bounds_a = bounds_for(thin_a);
+    const auto touching_bounds_b = bounds_for(thin_b);
+    const std::vector<piz::CollisionBody2D> overlapping_rotated{
+        {1, touching_bounds_a, &thin_a, half, angle},
+        {2, touching_bounds_b, &thin_b, half, angle}
+    };
+    if (!pipeline.detect(overlapping_rotated, contacts) || contacts.size() != 1 ||
+        contacts.front().manifold.penetration <= 0.0)
+        throw std::runtime_error("OBB narrowphase must detect actual rotated-box overlap");
+
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},
         {1, {{0.5, 0.5}, {1.5, 1.5}}, &right}

@@ -37,6 +37,26 @@ void test_collision() {
     if (piz::collide(box_a, box_far, manifold))
         throw std::runtime_error("Separated AABBs must not collide");
 
+    const piz::OrientedBox2D obb_a{{-2.0, 1.0}, {2.0, 0.25}, 0.35};
+    const piz::OrientedBox2D obb_b{{-1.0, 1.0}, {2.0, 0.25}, 0.35};
+    if (!piz::collide(obb_a, obb_b, manifold) ||
+        manifold.penetration <= 0.0 || !manifold.normal.is_finite() ||
+        manifold.normal.x <= 0.0)
+        throw std::runtime_error("Overlapping OBBs must produce a correctly oriented manifold");
+    const piz::OrientedBox2D obb_touch{{-2.0 + 4.0 * std::cos(0.35),
+                                        1.0 + 4.0 * std::sin(0.35)},
+                                       {2.0, 0.25}, 0.35};
+    if (!piz::collide(obb_a, obb_touch, manifold) ||
+        std::abs(manifold.penetration) > 1e-10)
+        throw std::runtime_error("Touching OBBs must report zero penetration");
+    const piz::OrientedBox2D obb_far{{-2.0 - 0.0 * std::sin(0.35),
+                                      1.0 + 0.6}, {2.0, 0.25}, 0.35};
+    if (piz::collide(obb_a, obb_far, manifold))
+        throw std::runtime_error("Separated OBBs must not collide");
+    const piz::OrientedBox2D invalid_obb{{0.0, 0.0}, {0.0, 1.0}, 0.0};
+    if (piz::collide(invalid_obb, obb_a, manifold))
+        throw std::runtime_error("Invalid OBB extents must be rejected");
+
     const piz::CircleShape2D invalid{{0.0, 0.0},
         std::numeric_limits<double>::quiet_NaN()};
     if (piz::collide(invalid, a, manifold))
