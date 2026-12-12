@@ -15,6 +15,9 @@ Simulation::Simulation(SimulationSettings settings) : settings_(settings) {
         throw std::invalid_argument("gravity must contain finite values");
     if (settings_.max_substeps == 0)
         throw std::invalid_argument("max_substeps must be greater than zero");
+    if (!std::isfinite(settings_.restitution) || settings_.restitution < 0.0 ||
+        settings_.restitution > 1.0)
+        throw std::invalid_argument("restitution must be finite and in [0, 1]");
 }
 
 Particle& Simulation::add_particle(const Particle& particle) {
@@ -126,10 +129,12 @@ void Simulation::step() {
         });
     }
     last_collision_step_succeeded_ = collision_pipeline_.resolve_static_sweeps(
-        collision_bodies, previous_bounds, previous_positions, previous_angles);
+        collision_bodies, previous_bounds, previous_positions, previous_angles,
+        settings_.restitution);
     if (last_collision_step_succeeded_) {
         last_collision_step_succeeded_ = collision_pipeline_.resolve_dynamic_sweeps(
-            collision_bodies, previous_bounds, previous_positions, previous_angles);
+            collision_bodies, previous_bounds, previous_positions, previous_angles,
+            settings_.restitution);
     }
     if (last_collision_step_succeeded_) {
         // Sweeps may rewind fast bodies to their time of impact. Refresh bounds
@@ -144,7 +149,8 @@ void Simulation::step() {
                             entry.body->position + world_half};
         }
         last_collision_step_succeeded_ =
-            collision_pipeline_.step(collision_bodies, collision_contacts_, 6);
+            collision_pipeline_.step(collision_bodies, collision_contacts_, 6,
+                                     settings_.restitution);
     }
 
     simulated_time_ += settings_.fixed_time_step;

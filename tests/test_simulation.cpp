@@ -44,6 +44,17 @@ void test_simulation() {
     }
     if (!rejected) throw std::runtime_error("Non-finite fixed timestep must be rejected");
 
+    bool invalid_restitution_rejected = false;
+    try {
+        auto invalid = bounded.settings();
+        invalid.restitution = 1.1;
+        piz::Simulation invalid_simulation(invalid);
+    } catch (const std::invalid_argument&) {
+        invalid_restitution_rejected = true;
+    }
+    if (!invalid_restitution_rejected)
+        throw std::runtime_error("Out-of-range restitution must be rejected");
+
     piz::Simulation world;
     piz::RigidBody2D floor;
     floor.position = {0.0, 0.0};
@@ -141,7 +152,9 @@ void test_simulation() {
 
     // End-to-end dynamic-vs-dynamic CCD: high-speed bodies must exchange
     // velocity at impact rather than pass through one another.
-    piz::Simulation dynamic_fast_world({1.0, {0.0, 0.0}, 1});
+    piz::SimulationSettings elastic_settings{1.0, {0.0, 0.0}, 1};
+    elastic_settings.restitution = 1.0;
+    piz::Simulation dynamic_fast_world(elastic_settings);
     piz::RigidBody2D dynamic_left;
     dynamic_left.position = {-5.0, 0.0};
     dynamic_left.velocity = {10.0, 0.0};

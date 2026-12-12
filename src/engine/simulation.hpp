@@ -12,6 +12,7 @@ struct SimulationSettings {
     double fixed_time_step{1.0 / 120.0};
     Vector2 gravity{0.0, -9.80665};
     std::size_t max_substeps{16};
+    double restitution{0.0};
 };
 
 class Simulation {
