@@ -7,6 +7,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cwchar>
+#include <utility>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"PIZPhysicsWorkbench";
@@ -127,7 +128,7 @@ bool read_finite_edit(HWND control, double& value) {
     wchar_t* end = nullptr;
     value = std::wcstod(buffer, &end);
     while (end && *end == L' ') ++end;
-    return end != buffer && end && *end == L'\\0' && std::isfinite(value);
+    return end != buffer && end && *end == L'\0' && std::isfinite(value);
 }
 
 void layout_controls(HWND window) {
