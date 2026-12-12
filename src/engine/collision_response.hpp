@@ -1,0 +1,112 @@
+#pragma once
+
+#include "engine/collision.hpp"
+#include "engine/rigid_body.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace piz {
+
+[[nodiscard]] inline double inverse_mass(const RigidBody2D& body) noexcept {
+    return !body.is_static && std::isfinite(body.mass) && body.mass > 0.0
+        ? 1.0 / body.mass : 0.0;
+}
+
+[[nodiscard]] inline double inverse_inertia(const RigidBody2D& body) noexcept {
+    return !body.is_static && std::isfinite(body.moment_of_inertia) &&
+           body.moment_of_inertia > 0.0 ? 1.0 / body.moment_of_inertia : 0.0;
+}
+
+[[nodiscard]] inline double cross(const Vector2& a, const Vector2& b) noexcept {
+    return a.x * b.y - a.y * b.x;
+}
+
+[[nodiscard]] inline Vector2 velocity_at_point(const RigidBody2D& body,
+                                               const Vector2& point) noexcept {
+    const Vector2 radius = point - body.position;
+    return body.velocity + Vector2{-body.angular_velocity * radius.y,
+                                    body.angular_velocity * radius.x};
+}
+
+// Applies a normal impulse and Coulomb friction at the contact point.
+// Returns false for invalid input or when no impulse is required.
+[[nodiscard]] inline bool resolve_collision_impulse(
+    RigidBody2D& a, RigidBody2D& b, const CollisionManifold2D& contact,
+    double restitution = 0.0, double friction = 0.5) noexcept {
+    const double inv_mass_a = inverse_mass(a);
+    const double inv_mass_b = inverse_mass(b);
+    const double inv_inertia_a = inverse_inertia(a);
+    const double inv_inertia_b = inverse_inertia(b);
+    if (!contact.normal.is_finite() || !contact.point.is_finite() ||
+        !std::isfinite(contact.penetration) || contact.penetration < 0.0 ||
+        !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0 ||
+        !std::isfinite(friction) || friction < 0.0 ||
+        !a.position.is_finite() || !b.position.is_finite() ||
+        !a.velocity.is_finite() || !b.velocity.is_finite() ||
+        !std::isfinite(a.angular_velocity) || !std::isfinite(b.angular_velocity))
+        return false;
+
+    const double normal_length_sq = contact.normal.length_squared();
+    const double total_inv_mass = inv_mass_a + inv_mass_b;
+    if (normal_length_sq < 1e-20 || !std::isfinite(normal_length_sq) ||
+        total_inv_mass <= 0.0) return false;
+
+    const Vector2 normal = contact.normal / std::sqrt(normal_length_sq);
+    const Vector2 ra = contact.point - a.position;
+    const Vector2 rb = contact.point - b.position;
+    const Vector2 relative_velocity = velocity_at_point(b, contact.point) -
+                                     velocity_at_point(a, contact.point);
+    const double velocity_along_normal = relative_velocity.x * normal.x +
+                                         relative_velocity.y * normal.y;
+    if (velocity_along_normal >= 0.0) return false;
+
+    const double ra_cross_n = cross(ra, normal);
+    const double rb_cross_n = cross(rb, normal);
+    const double denominator = total_inv_mass +
+        ra_cross_n * ra_cross_n * inv_inertia_a +
+        rb_cross_n * rb_cross_n * inv_inertia_b;
+    if (!std::isfinite(denominator) || denominator <= 0.0) return false;
+
+    const double j = -(1.0 + restitution) * velocity_along_normal / denominator;
+    if (!std::isfinite(j) || j <= 0.0) return false;
+    const Vector2 impulse = normal * j;
+    a.velocity -= impulse * inv_mass_a;
+    b.velocity += impulse * inv_mass_b;
+    a.angular_velocity -= cross(ra, impulse) * inv_inertia_a;
+    b.angular_velocity += cross(rb, impulse) * inv_inertia_b;
+
+    const Vector2 tangent_velocity =
+        (velocity_at_point(b, contact.point) - velocity_at_point(a, contact.point)) -
+        normal * ((velocity_at_point(b, contact.point) -
+                   velocity_at_point(a, contact.point)).x * normal.x +
+                  (velocity_at_point(b, contact.point) -
+                   velocity_at_point(a, contact.point)).y * normal.y);
+    const double tangent_length_sq = tangent_velocity.length_squared();
+    if (tangent_length_sq > 1e-20 && std::isfinite(tangent_length_sq)) {
+        const Vector2 tangent = tangent_velocity / std::sqrt(tangent_length_sq);
+        const double ra_cross_t = cross(ra, tangent);
+        const double rb_cross_t = cross(rb, tangent);
+        const double tangent_denominator = total_inv_mass +
+            ra_cross_t * ra_cross_t * inv_inertia_a +
+            rb_cross_t * rb_cross_t * inv_inertia_b;
+        if (tangent_denominator > 0.0 && std::isfinite(tangent_denominator)) {
+            double jt = -((velocity_at_point(b, contact.point) -
+                           velocity_at_point(a, contact.point)).x * tangent.x +
+                          (velocity_at_point(b, contact.point) -
+                           velocity_at_point(a, contact.point)).y * tangent.y) /
+                         tangent_denominator;
+            const double max_friction = j * friction;
+            jt = std::clamp(jt, -max_friction, max_friction);
+            const Vector2 friction_impulse = tangent * jt;
+            a.velocity -= friction_impulse * inv_mass_a;
+            b.velocity += friction_impulse * inv_mass_b;
+            a.angular_velocity -= cross(ra, friction_impulse) * inv_inertia_a;
+            b.angular_velocity += cross(rb, friction_impulse) * inv_inertia_b;
+        }
+    }
+    return a.velocity.is_finite() && b.velocity.is_finite() &&
+           std::isfinite(a.angular_velocity) && std::isfinite(b.angular_velocity);
+}
+
+} // namespace piz
