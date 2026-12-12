@@ -27,6 +27,7 @@ HWND g_reset_button = nullptr;
 HWND g_spawn_button = nullptr;
 HWND g_add_body_button = nullptr;
 std::size_t g_body_serial = 0;
+int g_selected_body = -1;
 
 void seed_scene() {
     g_simulation.clear();
@@ -121,7 +122,7 @@ void paint_workbench(HDC dc, const RECT& area) {
     draw_text(dc, 24, 326, L"CONTACTS", RGB(128, 157, 190), 11, true);
     draw_text(dc, 24, 344, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 18, true);
     draw_text(dc, 24, 378, L"STATUS", RGB(128, 157, 190), 11, true);
-    draw_text(dc, 24, 324, g_running ? L"RUNNING" : L"PAUSED",
+    draw_text(dc, 24, 398, g_running ? L"RUNNING" : L"PAUSED",
               g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 17, true);
     draw_text(dc, 24, 368, L"PARTICLES", RGB(128, 157, 190), 11, true);
     draw_text(dc, 24, 390, std::to_wstring(g_simulation.particles().size()),
@@ -131,6 +132,20 @@ void paint_workbench(HDC dc, const RECT& area) {
               RGB(235, 241, 250), 16, true);
     draw_text(dc, 24, 496, L"FIXED STEP", RGB(128, 157, 190), 11, true);
     draw_text(dc, 24, 518, L"1 / 120 s", RGB(235, 241, 250), 15, true);
+    draw_text(dc, 24, 558, L"SELECTED BODY", RGB(128, 157, 190), 11, true);
+    if (g_selected_body >= 0 && static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
+        const auto& selected = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
+        draw_text(dc, 24, 578, L"Body " + std::to_wstring(g_selected_body + 1), RGB(235, 241, 250), 14, true);
+        draw_text(dc, 24, 600, L"Mass: " + std::to_wstring(selected.mass), RGB(190, 205, 224), 11);
+        draw_text(dc, 24, 620, L"Velocity: " + std::to_wstring(selected.velocity.x) + L", " +
+                  std::to_wstring(selected.velocity.y), RGB(190, 205, 224), 10);
+        draw_text(dc, 24, 640, selected.is_static ? L"STATIC" : L"DYNAMIC",
+                  RGB(235, 180, 110), 11, true);
+    } else {
+        draw_text(dc, 24, 580, L"Click a body to inspect", RGB(160, 177, 198), 11);
+    }
+    draw_text(dc, 24, 668, L"Arrows: velocity  +/-: mass", RGB(128, 157, 190), 9);
+    draw_text(dc, 24, 686, L"S: static toggle", RGB(128, 157, 190), 9);
     draw_text(dc, 24, area.bottom - 58, L"5th-gen Core i3 target", RGB(128, 157, 190), 11);
     draw_text(dc, 24, area.bottom - 38, L"CPU-only mode supported", RGB(128, 157, 190), 11);
 
@@ -140,7 +155,7 @@ void paint_workbench(HDC dc, const RECT& area) {
     FrameRect(dc, &viewport, border);
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
-              L"PARTICLE VIEW", RGB(155, 178, 207), 12, true);
+              L"SIMULATION VIEW  |  CLICK BODY TO SELECT", RGB(155, 178, 207), 12, true);
 
     const int view_width = viewport.right - viewport.left;
     const int view_height = viewport.bottom - viewport.top;
@@ -203,8 +218,11 @@ void paint_workbench(HDC dc, const RECT& area) {
         const int y = center_y - static_cast<int>(body.position.y * scale);
         RECT shape{x - static_cast<int>(hx * scale), y - static_cast<int>(hy * scale),
                    x + static_cast<int>(hx * scale), y + static_cast<int>(hy * scale)};
+        const bool selected = static_cast<int>(i) == g_selected_body;
         HBRUSH brush = CreateSolidBrush(body.is_static ? RGB(110, 126, 148) : RGB(235, 153, 75));
-        HPEN pen = CreatePen(PS_SOLID, 1, body.is_static ? RGB(175, 190, 208) : RGB(255, 205, 130));
+        HPEN pen = CreatePen(PS_SOLID, selected ? 3 : 1,
+                             selected ? RGB(100, 235, 190) :
+                             (body.is_static ? RGB(175, 190, 208) : RGB(255, 205, 130)));
         HGDIOBJ old_b = SelectObject(dc, brush);
         HGDIOBJ old_p = SelectObject(dc, pen);
         Rectangle(dc, shape.left, shape.top, shape.right, shape.bottom);
@@ -272,6 +290,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case kResetButton:
             seed_scene();
+            g_body_serial = 0;
+            g_selected_body = -1;
             break;
         case kSpawnButton:
             add_particles(100);
@@ -284,7 +304,54 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         InvalidateRect(window, nullptr, FALSE);
         return 0;
+    case WM_LBUTTONDOWN: {
+        RECT client{};
+        GetClientRect(window, &client);
+        const RECT viewport{kPanelWidth + 1, 69, client.right - 18, client.bottom - 18};
+        const int cx = viewport.left + (viewport.right - viewport.left) / 2;
+        const int cy = viewport.bottom - 54;
+        const double wx = static_cast<double>(GET_X_LPARAM(lparam) - cx) / 32.0;
+        const double wy = static_cast<double>(cy - GET_Y_LPARAM(lparam)) / 32.0;
+        g_selected_body = -1;
+        double best = 0.0;
+        for (std::size_t i = 0; i < g_simulation.rigid_bodies().size(); ++i) {
+            const auto& body = g_simulation.rigid_bodies()[i];
+            const auto half = g_simulation.rigid_body_half_extents()[i];
+            const double c = std::abs(std::cos(body.angle_radians));
+            const double sn = std::abs(std::sin(body.angle_radians));
+            const double hx = c * half.x + sn * half.y;
+            const double hy = sn * half.x + c * half.y;
+            if (std::abs(wx - body.position.x) <= hx && std::abs(wy - body.position.y) <= hy) {
+                const double distance = (wx - body.position.x) * (wx - body.position.x) +
+                                        (wy - body.position.y) * (wy - body.position.y);
+                if (g_selected_body < 0 || distance < best) {
+                    g_selected_body = static_cast<int>(i);
+                    best = distance;
+                }
+            }
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    }
     case WM_KEYDOWN:
+        if (g_selected_body >= 0 &&
+            static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
+            auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
+            if (wparam == VK_LEFT) body.velocity.x -= 0.25;
+            else if (wparam == VK_RIGHT) body.velocity.x += 0.25;
+            else if (wparam == VK_UP) body.velocity.y += 0.25;
+            else if (wparam == VK_DOWN) body.velocity.y -= 0.25;
+            else if (wparam == VK_OEM_PLUS || wparam == VK_ADD) body.mass += 0.5;
+            else if (wparam == VK_OEM_MINUS || wparam == VK_SUBTRACT)
+                body.mass = body.mass > 0.5 ? body.mass - 0.5 : 0.5;
+            else if (wparam == 'S') body.is_static = !body.is_static;
+            else if (wparam == VK_SPACE) {
+                g_running = !g_running;
+                SetWindowTextW(g_start_button, g_running ? L"Pause simulation" : L"Resume simulation");
+            } else break;
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if (wparam == VK_SPACE) {
             g_running = !g_running;
             SetWindowTextW(g_start_button, g_running ? L"Pause simulation" : L"Resume simulation");
