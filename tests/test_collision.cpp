@@ -118,6 +118,33 @@ void test_collision() {
         sweep_hit.normal.x <= 0.999)
         throw std::runtime_error("Swept AABB must account for motion of the first body");
 
+    // Vertical downward sweep uses the Y slab and returns the opposing normal.
+    const piz::Aabb2D sweep_above{{0.25, 3.0}, {0.75, 4.0}};
+    if (!piz::sweep_aabb(sweep_static, sweep_above, {}, {0.0, -4.0},
+                         sweep_hit) ||
+        std::abs(sweep_hit.time - 0.5) > 1e-12 ||
+        std::abs(sweep_hit.normal.x) > 1e-12 || sweep_hit.normal.y < 0.999)
+        throw std::runtime_error("Swept AABB must detect vertical downward impact");
+
+    // Negative coordinates and motion toward the obstacle exercise the opposite slab direction.
+    const piz::Aabb2D sweep_leftward{{-4.0, 0.25}, {-3.0, 0.75}};
+    if (!piz::sweep_aabb(sweep_static, sweep_leftward, {}, {6.0, 0.0},
+                         sweep_hit) ||
+        std::abs(sweep_hit.time - 0.5) > 1e-12 ||
+        sweep_hit.normal.x < 0.999 || std::abs(sweep_hit.normal.y) > 1e-12)
+        throw std::runtime_error("Swept AABB must handle negative starting coordinates");
+
+    // Corner grazing is a valid time-of-impact event, not a missed collision.
+    const piz::Aabb2D sweep_corner{{-2.0, 2.0}, {-1.0, 3.0}};
+    if (!piz::sweep_aabb(sweep_static, sweep_corner, {}, {2.0, -2.0},
+                         sweep_hit) ||
+        std::abs(sweep_hit.time - 0.5) > 1e-12 ||
+        !sweep_hit.normal.is_finite())
+        throw std::runtime_error("Swept AABB must retain corner-grazing impacts");
+
+    if (piz::sweep_aabb(sweep_static, sweep_moving, {}, {}, sweep_hit))
+        throw std::runtime_error("Swept AABB must reject zero relative displacement");
+
     const piz::Aabb2D sweep_miss{{3.0, 3.0}, {4.0, 4.0}};
     if (piz::sweep_aabb(sweep_static, sweep_miss, {}, {-4.0, 0.0}, sweep_hit))
         throw std::runtime_error("Swept AABB must reject paths that miss on the other axis");
