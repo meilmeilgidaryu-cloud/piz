@@ -61,4 +61,44 @@ void test_broadphase() {
     require(!grid.compute_pairs(invalid, pairs), "Invalid bounds must be rejected");
     require(!piz::UniformGridBroadphase2D(0.0).compute_pairs({}, pairs),
             "Zero cell size must be rejected");
+
+    // Deterministic randomized completeness check: true overlaps must be
+    // included in the broadphase candidate superset.
+    std::uint32_t random_state = 0x91E10DA5U;
+    const auto next_random = [&random_state]() {
+        random_state = random_state * 1664525U + 1013904223U;
+        return random_state;
+    };
+    std::vector<piz::BroadphaseProxy2D> randomized;
+    randomized.reserve(250);
+    for (std::uint32_t i = 0; i < 250; ++i) {
+        const double x = static_cast<double>(next_random() % 4000U) / 100.0 - 20.0;
+        const double y = static_cast<double>(next_random() % 4000U) / 100.0 - 20.0;
+        const double hx = static_cast<double>(next_random() % 180U) / 100.0 + 0.05;
+        const double hy = static_cast<double>(next_random() % 180U) / 100.0 + 0.05;
+        randomized.push_back({i + 1, {{x - hx, y - hy}, {x + hx, y + hy}}});
+    }
+    piz::UniformGridBroadphase2D randomized_grid(1.25, 64);
+    require(randomized_grid.compute_pairs(randomized, pairs),
+            "Randomized valid proxy set must be accepted");
+    require(std::is_sorted(pairs.begin(), pairs.end()),
+            "Randomized candidate pairs must be sorted");
+    require(std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
+            "Randomized candidate pairs must be unique");
+    for (std::size_t i = 0; i < randomized.size(); ++i) {
+        for (std::size_t j = i + 1; j < randomized.size(); ++j) {
+            const auto& a = randomized[i].bounds;
+            const auto& b = randomized[j].bounds;
+            const bool overlaps = a.min.x <= b.max.x && a.max.x >= b.min.x &&
+                                  a.min.y <= b.max.y && a.max.y >= b.min.y;
+            if (overlaps) {
+                const auto id_a = randomized[i].id;
+                const auto id_b = randomized[j].id;
+                const piz::BroadphasePair2D expected{
+                    std::min(id_a, id_b), std::max(id_a, id_b)};
+                require(std::binary_search(pairs.begin(), pairs.end(), expected),
+                        "Broadphase must not miss a true AABB overlap");
+            }
+        }
+    }
 }
