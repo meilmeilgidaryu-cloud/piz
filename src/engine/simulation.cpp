@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 namespace piz {
@@ -20,8 +22,35 @@ Particle& Simulation::add_particle(const Particle& particle) {
     return particles_.back();
 }
 
+RigidBody2D& Simulation::add_rigid_body(const RigidBody2D& body,
+                                        Vector2 half_extents) {
+    if (!body.position.is_finite() || !body.velocity.is_finite() ||
+        !std::isfinite(body.angle_radians) || !std::isfinite(body.angular_velocity) ||
+        !body.accumulated_force.is_finite() || !std::isfinite(body.accumulated_torque) ||
+        !half_extents.is_finite() || half_extents.x <= 0.0 || half_extents.y <= 0.0 ||
+        (!body.is_static && (!std::isfinite(body.mass) || body.mass <= 0.0 ||
+                            !std::isfinite(body.moment_of_inertia) ||
+                            body.moment_of_inertia <= 0.0)) ||
+        rigid_bodies_.size() >= static_cast<std::size_t>(
+            std::numeric_limits<std::uint32_t>::max()))
+        throw std::invalid_argument("rigid body state and half extents must be valid");
+
+    rigid_bodies_.push_back(body);
+    try {
+        rigid_body_half_extents_.push_back(half_extents);
+    } catch (...) {
+        rigid_bodies_.pop_back();
+        throw;
+    }
+    return rigid_bodies_.back();
+}
+
 void Simulation::clear() noexcept {
     particles_.clear();
+    rigid_bodies_.clear();
+    rigid_body_half_extents_.clear();
+    collision_contacts_.clear();
+    last_collision_step_succeeded_ = true;
     accumulator_ = 0.0;
     simulated_time_ = 0.0;
     dropped_time_seconds_ = 0.0;
@@ -52,6 +81,32 @@ void Simulation::step() {
             particle.apply_force(settings_.gravity * particle.mass);
         particle.integrate(settings_.fixed_time_step);
     }
+
+    for (auto& body : rigid_bodies_) {
+        if (!body.is_static) body.apply_force(settings_.gravity * body.mass);
+        body.integrate(settings_.fixed_time_step);
+    }
+
+    std::vector<CollisionBody2D> collision_bodies;
+    collision_bodies.reserve(rigid_bodies_.size());
+    for (std::size_t i = 0; i < rigid_bodies_.size(); ++i) {
+        const auto& body = rigid_bodies_[i];
+        const auto half = rigid_body_half_extents_[i];
+        const double cosine = std::abs(std::cos(body.angle_radians));
+        const double sine = std::abs(std::sin(body.angle_radians));
+        const Vector2 world_half{
+            cosine * half.x + sine * half.y,
+            sine * half.x + cosine * half.y
+        };
+        collision_bodies.push_back({
+            static_cast<std::uint32_t>(i + 1),
+            {body.position - world_half, body.position + world_half},
+            &rigid_bodies_[i]
+        });
+    }
+    last_collision_step_succeeded_ =
+        collision_pipeline_.step(collision_bodies, collision_contacts_, 6);
+
     simulated_time_ += settings_.fixed_time_step;
     ++total_steps_;
 }

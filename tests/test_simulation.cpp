@@ -43,6 +43,38 @@ void test_simulation() {
     }
     if (!rejected) throw std::runtime_error("Non-finite fixed timestep must be rejected");
 
+    piz::Simulation world;
+    piz::RigidBody2D floor;
+    floor.position = {0.0, 0.0};
+    floor.is_static = true;
+    world.add_rigid_body(floor, {2.0, 0.5});
+    piz::RigidBody2D box;
+    box.position = {0.0, 0.8};
+    auto& simulated_box = world.add_rigid_body(box, {0.5, 0.5});
+    world.step();
+    if (!world.last_collision_step_succeeded())
+        throw std::runtime_error("Simulation must execute its rigid-body collision pipeline");
+    if (world.collision_contacts().empty())
+        throw std::runtime_error("Simulation must expose detected rigid-body contacts");
+    if (!(simulated_box.position.y > 0.8))
+        throw std::runtime_error("Integrated collision response must correct penetration");
+    if (world.rigid_bodies().front().position.y != 0.0)
+        throw std::runtime_error("Static rigid bodies must remain fixed");
+
+    bool invalid_body_rejected = false;
+    try {
+        world.add_rigid_body({}, {0.0, 1.0});
+    } catch (const std::invalid_argument&) {
+        invalid_body_rejected = true;
+    }
+    if (!invalid_body_rejected)
+        throw std::runtime_error("Non-positive rigid-body half extents must be rejected");
+
+    world.clear();
+    if (!world.rigid_bodies().empty() || !world.collision_contacts().empty() ||
+        !world.last_collision_step_succeeded())
+        throw std::runtime_error("Clear must reset rigid bodies and collision state");
+
     simulation.clear();
     if (simulation.total_steps() != 0 || simulation.dropped_time_seconds() != 0.0 ||
         simulation.simulated_time() != 0.0 || !simulation.particles().empty())

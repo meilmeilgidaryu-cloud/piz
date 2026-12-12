@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/collision_pipeline.hpp"
 #include "engine/particle.hpp"
 
 #include <cstddef>
@@ -18,11 +19,22 @@ public:
     explicit Simulation(SimulationSettings settings = {});
 
     Particle& add_particle(const Particle& particle = {});
+    RigidBody2D& add_rigid_body(const RigidBody2D& body = {},
+                               Vector2 half_extents = {0.5, 0.5});
     void clear() noexcept;
     void advance(double frame_delta_seconds);
     void step();
 
     [[nodiscard]] const std::vector<Particle>& particles() const noexcept { return particles_; }
+    [[nodiscard]] const std::vector<RigidBody2D>& rigid_bodies() const noexcept {
+        return rigid_bodies_;
+    }
+    [[nodiscard]] const std::vector<CollisionContact2D>& collision_contacts() const noexcept {
+        return collision_contacts_;
+    }
+    [[nodiscard]] bool last_collision_step_succeeded() const noexcept {
+        return last_collision_step_succeeded_;
+    }
     [[nodiscard]] const SimulationSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] double simulated_time() const noexcept { return simulated_time_; }
     [[nodiscard]] double dropped_time_seconds() const noexcept { return dropped_time_seconds_; }
@@ -32,6 +44,11 @@ public:
 private:
     SimulationSettings settings_;
     std::vector<Particle> particles_;
+    std::vector<RigidBody2D> rigid_bodies_;
+    std::vector<Vector2> rigid_body_half_extents_;
+    CollisionPipeline2D collision_pipeline_;
+    std::vector<CollisionContact2D> collision_contacts_;
+    bool last_collision_step_succeeded_{true};
     double accumulator_{0.0};
     double simulated_time_{0.0};
     double dropped_time_seconds_{0.0};
