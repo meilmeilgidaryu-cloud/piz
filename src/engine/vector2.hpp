@@ -25,6 +25,9 @@ struct Vector2 {
     }
     [[nodiscard]] double length() const noexcept { return std::sqrt(x * x + y * y); }
     [[nodiscard]] constexpr double length_squared() const noexcept { return x * x + y * y; }
+    [[nodiscard]] bool is_finite() const noexcept {
+        return std::isfinite(x) && std::isfinite(y);
+    }
 };
 
 [[nodiscard]] constexpr Vector2 operator*(double scalar, const Vector2& value) noexcept {
