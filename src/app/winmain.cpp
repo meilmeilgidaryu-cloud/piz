@@ -145,7 +145,7 @@ void layout_controls(HWND window) {
             y += ui_scale(kButtonHeight + kButtonGap);
         }
     }
-    const int field_y = ui_scale(660);
+    const int field_y = ui_scale(670);
     const int field_width = ui_scale(60);
     const int field_height = ui_scale(25);
     for (const auto& item : {std::pair<HWND, int>{g_mass_edit, x},
@@ -154,9 +154,9 @@ void layout_controls(HWND window) {
         if (item.first) MoveWindow(item.first, item.second, field_y, field_width, field_height, TRUE);
     }
     if (g_apply_properties_button)
-        MoveWindow(g_apply_properties_button, x, ui_scale(695), ui_scale(96), ui_scale(30), TRUE);
+        MoveWindow(g_apply_properties_button, x, ui_scale(705), ui_scale(96), ui_scale(30), TRUE);
     if (g_static_toggle_button)
-        MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(695), ui_scale(100), ui_scale(30), TRUE);
+        MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(705), ui_scale(100), ui_scale(30), TRUE);
 }
 
 void draw_text(HDC dc, int x, int y, const std::wstring& value,
@@ -197,8 +197,12 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, 24, 405, L"CONTACTS", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 423, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 16, true);
     draw_text(dc, 24, 450, L"STATUS", RGB(128, 157, 190), 11);
-    draw_text(dc, 24, 468, g_running ? L"RUNNING" : L"PAUSED",
-              g_running ? RGB(95, 220, 160) : RGB(255, 195, 95), 15, true);
+    const bool collision_ok = g_simulation.last_collision_step_succeeded();
+    const wchar_t* status_text = !collision_ok ? L"COLLISION ERROR" :
+        (g_running ? L"RUNNING" : L"PAUSED");
+    const COLORREF status_color = !collision_ok ? RGB(255, 105, 115) :
+        (g_running ? RGB(95, 220, 160) : RGB(255, 195, 95));
+    draw_text(dc, 24, 468, status_text, status_color, 13, true);
     draw_text(dc, 112, 450, L"PARTICLES", RGB(128, 157, 190), 11);
     draw_text(dc, 112, 468, std::to_wstring(g_simulation.particles().size()),
               RGB(235, 241, 250), 15, true);
@@ -207,16 +211,21 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
               RGB(235, 241, 250), 14, true);
     draw_text(dc, 24, 548, L"FIXED STEP", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 566, L"1 / 120 s", RGB(235, 241, 250), 14, true);
-    draw_text(dc, 24, 610, L"BODY PROPERTIES", RGB(128, 157, 190), 11, true);
+    draw_text(dc, 24, 580, L"STEP / TIME LOSS", RGB(128, 157, 190), 10, true);
+    draw_text(dc, 24, 598,
+              std::to_wstring(g_simulation.total_steps()) + L"  /  " +
+              std::to_wstring(g_simulation.dropped_time_seconds()) + L" s",
+              RGB(235, 241, 250), 11, true);
+    draw_text(dc, 24, 616, L"BODY PROPERTIES", RGB(128, 157, 190), 11, true);
     if (g_selected_body >= 0 && static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
-        draw_text(dc, 24, 630, L"Body " + std::to_wstring(g_selected_body + 1) +
-                  L"  |  Edit values below", RGB(235, 241, 250), 11, true);
+        draw_text(dc, 24, 635, L"Body " + std::to_wstring(g_selected_body + 1) +
+                  L"  |  Edit values below", RGB(235, 241, 250), 10, true);
     } else {
-        draw_text(dc, 24, 632, L"Select a body in the viewport", RGB(160, 177, 198), 10);
+        draw_text(dc, 24, 635, L"Select a body in the viewport", RGB(160, 177, 198), 10);
     }
-    draw_text(dc, 24, 640, L"MASS", RGB(128, 157, 190), 9, true);
-    draw_text(dc, 94, 640, L"VELOCITY X", RGB(128, 157, 190), 9, true);
-    draw_text(dc, 164, 640, L"VELOCITY Y", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 24, 650, L"MASS", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 94, 650, L"VELOCITY X", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 164, 650, L"VELOCITY Y", RGB(128, 157, 190), 9, true);
 
     RECT viewport{panel_width() + ui_scale(1), ui_scale(69), area.right - ui_scale(18), area.bottom - ui_scale(18)};
     fill_rect(dc, viewport, RGB(10, 15, 23));
@@ -392,7 +401,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         limits->ptMinTrackSize.x = ui_scale(1000);
-        limits->ptMinTrackSize.y = ui_scale(760);
+        limits->ptMinTrackSize.y = ui_scale(780);
         return 0;
     }
     case WM_DPICHANGED: {
@@ -497,7 +506,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     }
     case WM_LBUTTONDOWN: {
         const RECT viewport = simulation_viewport(window);
-        const auto world = screen_to_world(viewport, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+        const int click_x = GET_X_LPARAM(lparam);
+        const int click_y = GET_Y_LPARAM(lparam);
+        if (click_x < viewport.left || click_x >= viewport.right ||
+            click_y < viewport.top + 42 || click_y >= viewport.bottom)
+            return 0;
+        const auto world = screen_to_world(viewport, click_x, click_y);
         const double wx = world.x;
         const double wy = world.y;
         g_selected_body = -1;
