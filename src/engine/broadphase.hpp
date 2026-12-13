@@ -76,7 +76,7 @@ public:
                 if (x == max_x) break;
             }
         }
-        std::sort(entries.begin(), entries.end(), [](const CellEntry& a, const CellEntry& b) {
+        std::sort(entries.begin(), entries.end(), [&proxies](const CellEntry& a, const CellEntry& b) {
             if (a.x != b.x) return a.x < b.x;
             if (a.y != b.y) return a.y < b.y;
             return proxies[a.proxy_index].id < proxies[b.proxy_index].id;
