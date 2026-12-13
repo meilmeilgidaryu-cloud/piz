@@ -152,6 +152,23 @@ bool add_wave_impulse() {
     return wave.add_impulse(settings.width / 2, settings.height / 2, 1.0);
 }
 
+bool toggle_wave_boundary_mode() {
+    auto& wave = g_simulation.wave_field();
+    piz::WaveFieldSettings2D settings = wave.settings();
+    if (!wave.is_configured()) {
+        settings.width = 65;
+        settings.height = 49;
+        settings.cell_spacing = 0.10;
+        settings.wave_speed = 1.0;
+        settings.damping = 0.08;
+    }
+    settings.boundary_mode =
+        settings.boundary_mode == piz::WaveBoundaryMode2D::fixed_zero
+            ? piz::WaveBoundaryMode2D::reflective
+            : piz::WaveBoundaryMode2D::fixed_zero;
+    return wave.configure(settings);
+}
+
 void set_button_font(HWND control) {
     if (control)
         SendMessageW(control, WM_SETFONT,
@@ -382,10 +399,12 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
 
     fill_rect(dc, RECT{0, ui_scale(68), panel_width(), area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
-    draw_text(dc, 24, 105,
-              g_simulation.wave_field().is_configured()
-                  ? (g_simulation.last_wave_step_succeeded() ? L"WAVE FIELD READY" : L"WAVE CFL ERROR")
-                  : L"WAVE FIELD OFF",
+    const auto& wave_field = g_simulation.wave_field();
+    const wchar_t* wave_status = !wave_field.is_configured() ? L"WAVE FIELD OFF" :
+        (!g_simulation.last_wave_step_succeeded() ? L"WAVE CFL ERROR" :
+         (wave_field.settings().boundary_mode == piz::WaveBoundaryMode2D::fixed_zero
+              ? L"WAVE FIXED EDGE" : L"WAVE REFLECTIVE EDGE"));
+    draw_text(dc, 24, 105, wave_status,
               g_simulation.last_wave_step_succeeded() ? RGB(111, 190, 225) : RGB(255, 105, 115),
               8, true);
     draw_text(dc, 24, 360, L"RIGID BODIES", RGB(128, 157, 190), 11);
@@ -465,7 +484,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     FrameRect(dc, &viewport, border);
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
-              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN  P: WAVE PULSE",
+              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN  P: PULSE  B: EDGE",
               RGB(155, 178, 207), 10, true);
 
     double origin_x = 0.0, origin_y = 0.0;
@@ -987,6 +1006,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
     case WM_KEYDOWN:
+        if (wparam == 'B') {
+            if (!toggle_wave_boundary_mode())
+                MessageBoxW(window, L"Unable to change wave boundary mode.",
+                            L"Wave field", MB_OK | MB_ICONWARNING);
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if (wparam == 'P') {
             if (!add_wave_impulse())
                 MessageBoxW(window, L"Unable to configure or excite the wave field.",
