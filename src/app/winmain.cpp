@@ -6,6 +6,8 @@
 #include <string>
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cwchar>
 #include <utility>
 
@@ -48,6 +50,12 @@ piz::Vector2 g_camera_center{0.0, 0.0};
 double g_zoom = 32.0;
 bool g_panning = false;
 POINT g_last_pan_point{};
+
+constexpr std::size_t kStepHistorySize = 120;
+std::array<double, kStepHistorySize> g_step_time_history{};
+std::size_t g_step_time_count = 0;
+std::size_t g_step_time_write = 0;
+double g_last_step_time_ms = 0.0;
 
 RECT simulation_viewport(HWND window) {
     RECT client{};
@@ -181,6 +189,69 @@ void fill_rect(HDC dc, const RECT& rect, COLORREF color) {
     DeleteObject(brush);
 }
 
+void paint_performance_overlay(HDC dc, const RECT& viewport) {
+    const int card_width = ui_scale(250);
+    const int card_height = ui_scale(96);
+    RECT card{viewport.right - card_width - ui_scale(14),
+              viewport.top + ui_scale(12),
+              viewport.right - ui_scale(14),
+              viewport.top + ui_scale(12) + card_height};
+    fill_rect(dc, card, RGB(22, 31, 45));
+    HBRUSH border = CreateSolidBrush(RGB(61, 82, 108));
+    FrameRect(dc, &card, border);
+    DeleteObject(border);
+
+    draw_text(dc, card.left + ui_scale(12), card.top + ui_scale(7),
+              L"CPU STEP TIME", RGB(145, 177, 211), 10, true);
+
+    double peak_ms = 0.1;
+    for (std::size_t i = 0; i < g_step_time_count; ++i) {
+        const std::size_t index =
+            (g_step_time_write + kStepHistorySize - g_step_time_count + i) %
+            kStepHistorySize;
+        peak_ms = std::max(peak_ms, g_step_time_history[index]);
+    }
+    wchar_t summary[96]{};
+    swprintf_s(summary, L"LAST %.3f ms   PEAK %.3f ms",
+               g_last_step_time_ms, peak_ms);
+    draw_text(dc, card.left + ui_scale(12), card.top + ui_scale(23),
+              std::wstring(summary), RGB(226, 235, 247), 9, true);
+
+    RECT plot{card.left + ui_scale(12), card.top + ui_scale(43),
+              card.right - ui_scale(12), card.bottom - ui_scale(10)};
+    fill_rect(dc, plot, RGB(13, 20, 31));
+    HPEN grid_pen = CreatePen(PS_SOLID, 1, RGB(39, 54, 73));
+    HGDIOBJ previous_pen = SelectObject(dc, grid_pen);
+    const int middle_y = plot.top + (plot.bottom - plot.top) / 2;
+    MoveToEx(dc, plot.left, middle_y, nullptr);
+    LineTo(dc, plot.right, middle_y);
+    SelectObject(dc, previous_pen);
+    DeleteObject(grid_pen);
+
+    if (g_step_time_count > 1) {
+        HPEN line_pen = CreatePen(PS_SOLID, ui_scale(2), RGB(91, 215, 175));
+        previous_pen = SelectObject(dc, line_pen);
+        const int plot_width = plot.right - plot.left - 1;
+        const int plot_height = plot.bottom - plot.top - 2;
+        for (std::size_t i = 0; i < g_step_time_count; ++i) {
+            const std::size_t index =
+                (g_step_time_write + kStepHistorySize - g_step_time_count + i) %
+                kStepHistorySize;
+            const double normalized = std::clamp(
+                g_step_time_history[index] / peak_ms, 0.0, 1.0);
+            const int x = plot.left + static_cast<int>(
+                i * static_cast<std::size_t>(plot_width) /
+                (g_step_time_count - 1));
+            const int y = plot.bottom - 1 -
+                static_cast<int>(normalized * static_cast<double>(plot_height));
+            if (i == 0) MoveToEx(dc, x, y, nullptr);
+            else LineTo(dc, x, y);
+        }
+        SelectObject(dc, previous_pen);
+        DeleteObject(line_pen);
+    }
+}
+
 void paint_workbench(HDC dc, const RECT& area, HWND window) {
     fill_rect(dc, area, RGB(15, 20, 30));
     fill_rect(dc, RECT{0, 0, area.right, 68}, RGB(23, 31, 45));
@@ -234,6 +305,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
               L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN", RGB(155, 178, 207), 12, true);
+    paint_performance_overlay(dc, viewport);
 
     double origin_x = 0.0, origin_y = 0.0;
     camera_screen_origin(viewport, origin_x, origin_y);
@@ -566,7 +638,15 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         break;
     case WM_TIMER:
         if (g_running) {
+            const auto step_start = std::chrono::steady_clock::now();
             g_simulation.advance(1.0 / 60.0);
+            const auto step_end = std::chrono::steady_clock::now();
+            g_last_step_time_ms =
+                std::chrono::duration<double, std::milli>(
+                    step_end - step_start).count();
+            g_step_time_history[g_step_time_write] = g_last_step_time_ms;
+            g_step_time_write = (g_step_time_write + 1) % kStepHistorySize;
+            g_step_time_count = std::min(g_step_time_count + 1, kStepHistorySize);
             InvalidateRect(window, nullptr, FALSE);
         }
         return 0;
