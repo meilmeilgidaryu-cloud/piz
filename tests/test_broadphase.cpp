@@ -48,6 +48,31 @@ void test_broadphase() {
     require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 5}) == pairs.end(),
             "Fallback must reject distant non-overlapping proxies");
 
+    // The explicit workspace overload must clear transient data while retaining
+    // vector capacity when reused for subsequent simulation frames.
+    piz::BroadphaseWorkspace2D workspace;
+    require(limited.compute_pairs(oversized, pairs, workspace),
+            "Workspace-backed broadphase must accept oversized proxies");
+    const auto ids_capacity = workspace.ids.capacity();
+    const auto entries_capacity = workspace.entries.capacity();
+    const auto overflow_capacity = workspace.overflow.capacity();
+    require(!workspace.overflow.empty(),
+            "Workspace must record proxies that use the oversized fallback");
+    const std::vector<piz::BroadphaseProxy2D> no_proxies;
+    require(limited.compute_pairs(no_proxies, pairs, workspace),
+            "Workspace must accept an empty proxy set after a dense fallback pass");
+    require(pairs.empty() && workspace.ids.empty() && workspace.entries.empty() &&
+            workspace.overflow.empty(),
+            "Workspace-backed computation must clear stale frame data");
+    require(workspace.ids.capacity() == ids_capacity &&
+            workspace.entries.capacity() == entries_capacity &&
+            workspace.overflow.capacity() == overflow_capacity,
+            "Workspace buffers must retain their allocated capacity");
+    require(limited.compute_pairs(oversized, pairs, workspace),
+            "Workspace must be reusable after an empty frame");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 3}) != pairs.end(),
+            "Reused workspace must preserve valid oversized fallback pairs");
+
     const std::vector<piz::BroadphaseProxy2D> overlapping_oversized{
         {8, {{-100.0, -100.0}, {100.0, 100.0}}},
         {9, {{90.0, 90.0}, {110.0, 110.0}}},
