@@ -107,6 +107,29 @@ void test_simulation() {
         throw std::runtime_error(
             "Simulation must resolve SPH particles against rigid-body boundaries");
 
+    // Wave fields can be configured and advanced by the main fixed-step clock.
+    piz::Simulation wave_world;
+    piz::WaveFieldSettings2D wave_settings;
+    wave_settings.width = 21;
+    wave_settings.height = 21;
+    wave_settings.cell_spacing = 0.2;
+    wave_settings.wave_speed = 1.0;
+    wave_settings.damping = 0.1;
+    if (!wave_world.wave_field().configure(wave_settings) ||
+        !wave_world.wave_field().add_impulse(10, 10, 1.0))
+        throw std::runtime_error("Simulation wave field fixture must configure and accept a pulse");
+    wave_world.step();
+    if (!wave_world.last_wave_step_succeeded() ||
+        !(wave_world.wave_field().displacement_at(9, 10) > 0.0) ||
+        !(wave_world.wave_field().displacement_at(10, 10) < 1.0))
+        throw std::runtime_error(
+            "Simulation fixed step must advance and propagate the wave field");
+    wave_world.clear();
+    if (!wave_world.last_wave_step_succeeded() ||
+        wave_world.wave_field().has_activity() ||
+        wave_world.wave_field().displacement_at(10, 10) != 0.0)
+        throw std::runtime_error("Simulation clear must reset wave state while preserving configuration");
+
     piz::Simulation bounded;
     bounded.advance(1.0);
     if (bounded.total_steps() != bounded.settings().max_substeps)

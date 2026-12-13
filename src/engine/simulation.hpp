@@ -4,6 +4,7 @@
 #include "engine/particle.hpp"
 #include "engine/particle_collision.hpp"
 #include "engine/sph_fluid.hpp"
+#include "engine/wave_field.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -44,6 +45,11 @@ public:
     [[nodiscard]] bool last_fluid_step_succeeded() const noexcept {
         return last_fluid_step_succeeded_;
     }
+    [[nodiscard]] WaveField2D& wave_field() noexcept { return wave_field_; }
+    [[nodiscard]] const WaveField2D& wave_field() const noexcept { return wave_field_; }
+    [[nodiscard]] bool last_wave_step_succeeded() const noexcept {
+        return last_wave_step_succeeded_;
+    }
     [[nodiscard]] const std::vector<RigidBody2D>& rigid_bodies() const noexcept {
         return rigid_bodies_;
     }
@@ -70,6 +76,7 @@ private:
     std::vector<Particle> particles_;
     ParticleCollisionPipeline2D particle_collision_pipeline_;
     SphFluid2D sph_fluid_;
+    WaveField2D wave_field_;
     std::vector<ParticleContact2D> particle_collision_contacts_;
     std::vector<ParticleRigidContact2D> particle_rigid_collision_contacts_;
     std::vector<RigidBody2D> rigid_bodies_;
@@ -83,6 +90,7 @@ private:
     bool last_collision_step_succeeded_{true};
     bool last_particle_collision_step_succeeded_{true};
     bool last_fluid_step_succeeded_{true};
+    bool last_wave_step_succeeded_{true};
     double accumulator_{0.0};
     double simulated_time_{0.0};
     double dropped_time_seconds_{0.0};

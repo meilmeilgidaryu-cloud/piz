@@ -60,7 +60,9 @@ RigidBody2D& Simulation::add_rigid_body(const RigidBody2D& body,
 void Simulation::clear() noexcept {
     particles_.clear();
     sph_fluid_.clear();
+    wave_field_.clear();
     last_fluid_step_succeeded_ = true;
+    last_wave_step_succeeded_ = true;
     particle_collision_contacts_.clear();
     particle_rigid_collision_contacts_.clear();
     last_particle_collision_step_succeeded_ = true;
@@ -192,6 +194,10 @@ void Simulation::step() {
                !sph_fluid_.particles().empty() && !rigid_bodies_.empty()) {
         last_fluid_step_succeeded_ = false;
     }
+
+    // The scalar wave field shares the fixed-step clock but remains an
+    // independent subsystem with its own CFL stability status.
+    last_wave_step_succeeded_ = wave_field_.step(settings_.fixed_time_step);
     simulated_time_ += settings_.fixed_time_step;
     ++total_steps_;
 }
