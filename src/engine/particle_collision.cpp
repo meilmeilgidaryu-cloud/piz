@@ -205,7 +205,7 @@ bool ParticleCollisionPipeline2D::solve(
 
 } // namespace piz
 
-
+namespace piz {
 namespace {
 
 [[nodiscard]] double rigid_inverse_mass(const RigidBody2D& body) noexcept {
@@ -466,3 +466,5 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
     }
     return true;
 }
+
+} // namespace piz
