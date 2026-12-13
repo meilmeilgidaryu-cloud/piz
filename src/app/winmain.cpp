@@ -30,6 +30,9 @@ constexpr int kVelocityYEdit = 1008;
 constexpr int kApplyPropertiesButton = 1009;
 constexpr int kStaticToggleButton = 1010;
 constexpr int kAddFluidButton = 1011;
+constexpr int kSphSettingsButton = 1012;
+constexpr int kSphPressureEdit = 1013;
+constexpr int kSphViscosityEdit = 1014;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -44,6 +47,10 @@ HWND g_velocity_y_edit = nullptr;
 HWND g_apply_properties_button = nullptr;
 HWND g_static_toggle_button = nullptr;
 HWND g_add_fluid_button = nullptr;
+HWND g_sph_settings_button = nullptr;
+HWND g_sph_pressure_edit = nullptr;
+HWND g_sph_viscosity_edit = nullptr;
+bool g_sph_settings_mode = false;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
 UINT g_dpi = 96;
@@ -135,6 +142,35 @@ void set_button_font(HWND control) {
 }
 
 void refresh_property_controls() {
+    if (g_sph_settings_button)
+        SetWindowTextW(g_sph_settings_button,
+                       g_sph_settings_mode ? L"Body properties" : L"SPH settings");
+
+    if (g_sph_settings_mode) {
+        for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
+                             g_sph_pressure_edit, g_sph_viscosity_edit,
+                             g_apply_properties_button}) {
+            if (control) ShowWindow(control, SW_SHOW);
+        }
+        if (g_static_toggle_button) ShowWindow(g_static_toggle_button, SW_HIDE);
+        const auto& settings = g_simulation.sph_fluid().settings();
+        SetWindowTextW(g_mass_edit, std::to_wstring(settings.smoothing_length).c_str());
+        SetWindowTextW(g_velocity_x_edit,
+                       std::to_wstring(settings.boundary_particle_radius).c_str());
+        SetWindowTextW(g_velocity_y_edit, std::to_wstring(settings.rest_density).c_str());
+        SetWindowTextW(g_sph_pressure_edit,
+                       std::to_wstring(settings.pressure_stiffness).c_str());
+        SetWindowTextW(g_sph_viscosity_edit, std::to_wstring(settings.viscosity).c_str());
+        if (g_apply_properties_button)
+            SetWindowTextW(g_apply_properties_button, L"Apply SPH");
+        return;
+    }
+
+    if (g_sph_pressure_edit) ShowWindow(g_sph_pressure_edit, SW_HIDE);
+    if (g_sph_viscosity_edit) ShowWindow(g_sph_viscosity_edit, SW_HIDE);
+    if (g_apply_properties_button)
+        SetWindowTextW(g_apply_properties_button, L"Apply values");
+
     const bool valid = g_selected_body >= 0 &&
         static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size();
     for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
@@ -181,18 +217,34 @@ void layout_controls(HWND window) {
         MoveWindow(g_add_fluid_button, x + action_width + action_gap, y,
                    std::max(ui_scale(64), width - action_width - action_gap),
                    ui_scale(kButtonHeight), TRUE);
-    const int field_y = ui_scale(670);
     const int field_width = ui_scale(60);
     const int field_height = ui_scale(25);
+    const int field_gap = ui_scale(10);
+    const int field_y = ui_scale(670);
     for (const auto& item : {std::pair<HWND, int>{g_mass_edit, x},
                              {g_velocity_x_edit, x + ui_scale(70)},
                              {g_velocity_y_edit, x + ui_scale(140)}}) {
-        if (item.first) MoveWindow(item.first, item.second, field_y, field_width, field_height, TRUE);
+        if (item.first) MoveWindow(item.first, item.second, field_y,
+                                   field_width, field_height, TRUE);
     }
-    if (g_apply_properties_button)
-        MoveWindow(g_apply_properties_button, x, ui_scale(705), ui_scale(96), ui_scale(30), TRUE);
+    if (g_sph_settings_button)
+        MoveWindow(g_sph_settings_button, x + ui_scale(108), ui_scale(608),
+                   ui_scale(96), ui_scale(27), TRUE);
+    const int second_row_y = ui_scale(705);
+    if (g_sph_pressure_edit)
+        MoveWindow(g_sph_pressure_edit, x, second_row_y,
+                   field_width, field_height, TRUE);
+    if (g_sph_viscosity_edit)
+        MoveWindow(g_sph_viscosity_edit, x + ui_scale(70), second_row_y,
+                   field_width, field_height, TRUE);
+    if (g_apply_properties_button) {
+        const int apply_y = g_sph_settings_mode ? ui_scale(740) : ui_scale(705);
+        MoveWindow(g_apply_properties_button, x, apply_y,
+                   ui_scale(96), ui_scale(30), TRUE);
+    }
     if (g_static_toggle_button)
-        MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(705), ui_scale(100), ui_scale(30), TRUE);
+        MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(705),
+                   ui_scale(100), ui_scale(30), TRUE);
 }
 
 HFONT cached_font(int size, bool bold) {
@@ -359,16 +411,27 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
               std::to_wstring(g_simulation.total_steps()) + L"  /  " +
               std::to_wstring(g_simulation.dropped_time_seconds()) + L" s",
               RGB(235, 241, 250), 11, true);
-    draw_text(dc, 24, 616, L"BODY PROPERTIES", RGB(128, 157, 190), 11, true);
-    if (g_selected_body >= 0 && static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
-        draw_text(dc, 24, 635, L"Body " + std::to_wstring(g_selected_body + 1) +
-                  L"  |  Edit values below", RGB(235, 241, 250), 10, true);
+    draw_text(dc, 24, 616,
+              g_sph_settings_mode ? L"SPH PARAMETERS" : L"BODY PROPERTIES",
+              RGB(128, 157, 190), 11, true);
+    if (g_sph_settings_mode) {
+        draw_text(dc, 24, 635, L"Runtime fluid configuration", RGB(235, 241, 250), 10, true);
+        draw_text(dc, 24, 650, L"SMOOTH H", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 94, 650, L"BOUNDARY R", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 164, 650, L"REST DENS", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 24, 688, L"PRESSURE K", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 94, 688, L"VISCOSITY", RGB(128, 157, 190), 8, true);
     } else {
-        draw_text(dc, 24, 635, L"Select a body in the viewport", RGB(160, 177, 198), 10);
+        if (g_selected_body >= 0 && static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
+            draw_text(dc, 24, 635, L"Body " + std::to_wstring(g_selected_body + 1) +
+                      L"  |  Edit values below", RGB(235, 241, 250), 10, true);
+        } else {
+            draw_text(dc, 24, 635, L"Select a body in the viewport", RGB(160, 177, 198), 10);
+        }
+        draw_text(dc, 24, 650, L"MASS", RGB(128, 157, 190), 9, true);
+        draw_text(dc, 94, 650, L"VELOCITY X", RGB(128, 157, 190), 9, true);
+        draw_text(dc, 164, 650, L"VELOCITY Y", RGB(128, 157, 190), 9, true);
     }
-    draw_text(dc, 24, 650, L"MASS", RGB(128, 157, 190), 9, true);
-    draw_text(dc, 94, 650, L"VELOCITY X", RGB(128, 157, 190), 9, true);
-    draw_text(dc, 164, 650, L"VELOCITY Y", RGB(128, 157, 190), 9, true);
 
     RECT viewport{panel_width() + ui_scale(1), ui_scale(69), area.right - ui_scale(18), area.bottom - ui_scale(18)};
     fill_rect(dc, viewport, RGB(10, 15, 23));
@@ -621,11 +684,21 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kApplyPropertiesButton)), nullptr, nullptr);
         g_static_toggle_button = CreateWindowExW(0, L"BUTTON", L"Make static", WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStaticToggleButton)), nullptr, nullptr);
+        g_sph_settings_button = CreateWindowExW(0, L"BUTTON", L"SPH settings",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphSettingsButton)), nullptr, nullptr);
+        g_sph_pressure_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphPressureEdit)), nullptr, nullptr);
+        g_sph_viscosity_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphViscosityEdit)), nullptr, nullptr);
         for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button,
-                             g_add_body_button, g_add_fluid_button,
+                             g_add_body_button, g_add_fluid_button, g_sph_settings_button,
                              g_apply_properties_button, g_static_toggle_button})
             set_button_font(control);
-        for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit})
+        for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
+                             g_sph_pressure_edit, g_sph_viscosity_edit})
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         layout_controls(window);
         refresh_property_controls();
@@ -638,7 +711,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         limits->ptMinTrackSize.x = ui_scale(1000);
-        limits->ptMinTrackSize.y = ui_scale(780);
+        limits->ptMinTrackSize.y = ui_scale(820);
         return 0;
     }
     case WM_DPICHANGED: {
@@ -676,7 +749,41 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         case kAddFluidButton:
             add_sph_fluid_cluster();
             break;
+        case kSphSettingsButton:
+            g_sph_settings_mode = !g_sph_settings_mode;
+            refresh_property_controls();
+            break;
         case kApplyPropertiesButton: {
+            if (g_sph_settings_mode) {
+                double smoothing_length = 0.0;
+                double boundary_radius = 0.0;
+                double rest_density = 0.0;
+                double pressure_stiffness = 0.0;
+                double viscosity = 0.0;
+                if (read_finite_edit(g_mass_edit, smoothing_length) &&
+                    read_finite_edit(g_velocity_x_edit, boundary_radius) &&
+                    read_finite_edit(g_velocity_y_edit, rest_density) &&
+                    read_finite_edit(g_sph_pressure_edit, pressure_stiffness) &&
+                    read_finite_edit(g_sph_viscosity_edit, viscosity)) {
+                    auto settings = g_simulation.sph_fluid().settings();
+                    settings.smoothing_length = smoothing_length;
+                    settings.boundary_particle_radius = boundary_radius;
+                    settings.rest_density = rest_density;
+                    settings.pressure_stiffness = pressure_stiffness;
+                    settings.viscosity = viscosity;
+                    if (g_simulation.sph_fluid().set_settings(settings)) {
+                        refresh_property_controls();
+                    } else {
+                        MessageBoxW(window,
+                            L"SPH settings require positive smoothing length, boundary radius and rest density; pressure and viscosity must be non-negative.",
+                            L"Invalid SPH settings", MB_OK | MB_ICONWARNING);
+                    }
+                } else {
+                    MessageBoxW(window, L"Enter finite numeric values for every SPH parameter.",
+                                L"Invalid SPH settings", MB_OK | MB_ICONWARNING);
+                }
+                break;
+            }
             if (g_selected_body < 0 ||
                 static_cast<std::size_t>(g_selected_body) >= g_simulation.rigid_bodies().size()) break;
             double mass = 0.0, velocity_x = 0.0, velocity_y = 0.0;
@@ -697,6 +804,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         }
         case kStaticToggleButton:
+            if (g_sph_settings_mode) break;
             if (g_selected_body >= 0 &&
                 static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
                 auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];

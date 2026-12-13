@@ -20,6 +20,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 
 ## Workbench controls
 - Play/Pause, single simulation step, reset, add particles, add rigid body and add a 100-particle SPH fluid cluster
+- Open **SPH settings** in the sidebar to edit smoothing length, boundary radius, rest density, pressure stiffness and viscosity at runtime
 - Left-click a rigid body to select it; selected body is outlined
 - Mouse wheel zooms around the cursor; middle mouse drag pans the scene
 - `S` toggles static/dynamic on the selected body
