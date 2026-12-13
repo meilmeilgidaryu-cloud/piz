@@ -410,9 +410,9 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
                       viewport.right - 1, viewport.bottom - 1);
     // Render SPH density as a compact five-band palette. This gives immediate
     // visual feedback for compression without allocating a brush per particle.
-    const auto& fluid_particles = g_simulation.sph_fluid().particles();
+    const auto& fluid_render_particles = g_simulation.sph_fluid().particles();
     double maximum_density = 0.0;
-    for (const auto& particle : fluid_particles)
+    for (const auto& particle : fluid_render_particles)
         maximum_density = std::max(maximum_density, particle.density);
     constexpr std::array<COLORREF, 5> fluid_colors{
         RGB(48, 112, 155), RGB(52, 157, 172), RGB(71, 184, 151),
@@ -425,7 +425,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     }
     const int fluid_radius = static_cast<int>(
         std::lround(std::clamp(0.10 * scale, 3.0, 14.0)));
-    for (const auto& particle : fluid_particles) {
+    for (const auto& particle : fluid_render_particles) {
         const int x = center_x + static_cast<int>(particle.position.x * scale);
         const int y = center_y - static_cast<int>(particle.position.y * scale);
         const double normalized_density = maximum_density > 0.0
