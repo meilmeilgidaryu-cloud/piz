@@ -87,8 +87,10 @@ void Simulation::step() {
         particle.integrate(settings_.fixed_time_step);
     }
 
-    std::vector<Aabb2D> previous_bounds;
-    std::vector<double> previous_angles;
+    auto& previous_bounds = previous_bounds_scratch_;
+    auto& previous_angles = previous_angles_scratch_;
+    previous_bounds.clear();
+    previous_angles.clear();
     previous_bounds.reserve(rigid_bodies_.size());
     previous_angles.reserve(rigid_bodies_.size());
     for (std::size_t i = 0; i < rigid_bodies_.size(); ++i) {
@@ -115,7 +117,8 @@ void Simulation::step() {
         body.clear_forces();
     }
 
-    std::vector<CollisionBody2D> collision_bodies;
+    auto& collision_bodies = collision_bodies_scratch_;
+    collision_bodies.clear();
     collision_bodies.reserve(rigid_bodies_.size());
     for (std::size_t i = 0; i < rigid_bodies_.size(); ++i) {
         const auto& body = rigid_bodies_[i];

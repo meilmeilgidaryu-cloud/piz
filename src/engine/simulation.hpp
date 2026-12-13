@@ -56,6 +56,10 @@ private:
     std::vector<Vector2> rigid_body_half_extents_;
     CollisionPipeline2D collision_pipeline_;
     std::vector<CollisionContact2D> collision_contacts_;
+    // Retain per-step scratch capacity to avoid repeated heap allocations.
+    std::vector<Aabb2D> previous_bounds_scratch_;
+    std::vector<double> previous_angles_scratch_;
+    std::vector<CollisionBody2D> collision_bodies_scratch_;
     bool last_collision_step_succeeded_{true};
     double accumulator_{0.0};
     double simulated_time_{0.0};
