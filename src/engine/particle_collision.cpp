@@ -84,6 +84,9 @@ bool ParticleCollisionPipeline2D::solve(
         return false;
     }
 
+    // Gather the complete contact set from the same pre-solve configuration.
+    // Response is deliberately deferred to the second pass so an early pair
+    // cannot erase a later pair from this fixed step's contact list.
     for (const auto& pair : pairs) {
         if (pair.first == 0 || pair.second == 0 ||
             pair.first > particles.size() || pair.second > particles.size()) {
@@ -91,11 +94,11 @@ bool ParticleCollisionPipeline2D::solve(
             no_contact_snapshot_valid_ = false;
             return false;
         }
-        auto& a = particles[static_cast<std::size_t>(pair.first - 1)];
-        auto& b = particles[static_cast<std::size_t>(pair.second - 1)];
-        const Vector2 delta = b.position - a.position;
+        const auto& particle_a = particles[static_cast<std::size_t>(pair.first - 1)];
+        const auto& particle_b = particles[static_cast<std::size_t>(pair.second - 1)];
+        const Vector2 delta = particle_b.position - particle_a.position;
         const double distance = std::hypot(delta.x, delta.y);
-        const double combined_radius = a.radius + b.radius;
+        const double combined_radius = particle_a.radius + particle_b.radius;
         if (!std::isfinite(distance) || !std::isfinite(combined_radius)) {
             contacts.clear();
             no_contact_snapshot_valid_ = false;
@@ -103,12 +106,8 @@ bool ParticleCollisionPipeline2D::solve(
         }
         if (distance >= combined_radius) continue;
 
-        const Vector2 normal = distance > 1e-12
-            ? delta / distance : Vector2{1.0, 0.0};
-        const double penetration = combined_radius - distance;
-        const double inv_a = inverse_mass(a);
-        const double inv_b = inverse_mass(b);
-        const double inverse_sum = inv_a + inv_b;
+        const double inverse_sum =
+            inverse_mass(particle_a) + inverse_mass(particle_b);
         if (!std::isfinite(inverse_sum)) {
             contacts.clear();
             no_contact_snapshot_valid_ = false;
@@ -116,24 +115,53 @@ bool ParticleCollisionPipeline2D::solve(
         }
         if (inverse_sum <= 0.0) continue;
 
+        const Vector2 normal = distance > 1e-12
+            ? delta / distance : Vector2{1.0, 0.0};
+        const double penetration = combined_radius - distance;
         const Vector2 contact_point =
-            a.position + normal * (a.radius - penetration * 0.5);
+            particle_a.position + normal * (particle_a.radius - penetration * 0.5);
         contacts.push_back({pair.first, pair.second, contact_point, normal, penetration});
+    }
 
-        const double correction_depth = std::max(penetration - penetration_slop, 0.0);
-        const double correction_magnitude =
-            correction_depth * correction_percent / inverse_sum;
-        const Vector2 correction = normal * correction_magnitude;
-        a.position = a.position - correction * inv_a;
-        b.position += correction * inv_b;
+    // Resolve the fixed contact set in deterministic ID order.
+    for (const auto& contact : contacts) {
+        auto& a = particles[static_cast<std::size_t>(contact.particle_a - 1)];
+        auto& b = particles[static_cast<std::size_t>(contact.particle_b - 1)];
+        const double inv_a = inverse_mass(a);
+        const double inv_b = inverse_mass(b);
+        const double inverse_sum = inv_a + inv_b;
+        if (!std::isfinite(inverse_sum) || inverse_sum <= 0.0) {
+            contacts.clear();
+            no_contact_snapshot_valid_ = false;
+            return false;
+        }
+
+        const Vector2 current_delta = b.position - a.position;
+        const double current_distance =
+            std::hypot(current_delta.x, current_delta.y);
+        if (!std::isfinite(current_distance)) {
+            contacts.clear();
+            no_contact_snapshot_valid_ = false;
+            return false;
+        }
+        const double current_penetration =
+            a.radius + b.radius - current_distance;
+        if (current_penetration > penetration_slop) {
+            const double correction_depth = current_penetration - penetration_slop;
+            const double correction_magnitude =
+                correction_depth * correction_percent / inverse_sum;
+            const Vector2 correction = contact.normal * correction_magnitude;
+            a.position = a.position - correction * inv_a;
+            b.position += correction * inv_b;
+        }
 
         const Vector2 relative_velocity = b.velocity - a.velocity;
-        const double normal_speed = dot(relative_velocity, normal);
+        const double normal_speed = dot(relative_velocity, contact.normal);
         double normal_impulse_magnitude = 0.0;
         if (normal_speed < 0.0) {
             normal_impulse_magnitude =
                 -(1.0 + restitution) * normal_speed / inverse_sum;
-            const Vector2 impulse = normal * normal_impulse_magnitude;
+            const Vector2 impulse = contact.normal * normal_impulse_magnitude;
             a.velocity = a.velocity - impulse * inv_a;
             b.velocity += impulse * inv_b;
         }
@@ -141,7 +169,7 @@ bool ParticleCollisionPipeline2D::solve(
         if (friction > 0.0 && normal_impulse_magnitude > 0.0) {
             const Vector2 post_normal_relative = b.velocity - a.velocity;
             Vector2 tangent = post_normal_relative -
-                normal * dot(post_normal_relative, normal);
+                contact.normal * dot(post_normal_relative, contact.normal);
             const double tangent_length = std::hypot(tangent.x, tangent.y);
             if (tangent_length > 1e-12) {
                 tangent = tangent / tangent_length;

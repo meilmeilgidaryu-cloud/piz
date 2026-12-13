@@ -71,6 +71,16 @@ void test_particle_collision() {
     if (!pipeline.solve(isolated, contacts) || !contacts.empty())
         throw std::runtime_error("Particle collision pipeline must clear stale contacts");
 
+    // Contact detection must complete before any positional correction.
+    std::vector<piz::Particle> contact_triangle(3);
+    contact_triangle[0].position = {0.0, 0.0};
+    contact_triangle[1].position = {0.5, 0.0};
+    contact_triangle[2].position = {0.25, 0.4};
+    for (auto& particle : contact_triangle) particle.radius = 0.6;
+    if (!pipeline.solve(contact_triangle, contacts) || contacts.size() != 3)
+        throw std::runtime_error(
+            "Particle pipeline must retain every overlap from the pre-solve configuration");
+
     // Exact coincident centers use a deterministic fallback normal.
     std::vector<piz::Particle> coincident(2);
     coincident[0].radius = 0.5;
