@@ -304,14 +304,20 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
     double correction_percent,
     double penetration_slop) const {
     contacts.clear();
-    if (!std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0 ||
+    const auto fail = [&contacts]() noexcept {
+        contacts.clear();
+        return fail();
+    };
+    const std::size_t maximum_id =
+        static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max());
+    if (particles.size() > maximum_id ||
+        rigid_bodies.size() > maximum_id - particles.size() ||
+        !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0 ||
         !std::isfinite(friction) || friction < 0.0 ||
         !std::isfinite(correction_percent) || correction_percent < 0.0 ||
         correction_percent > 1.0 || !std::isfinite(penetration_slop) ||
-        penetration_slop < 0.0 ||
-        particles.size() + rigid_bodies.size() >
-            static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()))
-        return false;
+        penetration_slop < 0.0)
+        return fail();
 
     // No mixed pairs can exist if either side is empty. Avoid building a
     // redundant grid over only rigid bodies or only particles each fixed step.
@@ -328,10 +334,10 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             !std::isfinite(particle.mass) || particle.mass <= 0.0 ||
             !std::isfinite(particle.radius) || particle.radius <= 0.0 ||
             !std::isfinite(inverse_mass(particle)))
-            return false;
+            return fail();
         const Vector2 extent{particle.radius, particle.radius};
         const Aabb2D bounds{particle.position - extent, particle.position + extent};
-        if (!is_valid(bounds)) return false;
+        if (!is_valid(bounds)) return fail();
         proxies.push_back({static_cast<std::uint32_t>(i + 1), bounds});
     }
 
@@ -345,8 +351,10 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             (!entry.body->is_static &&
              (!std::isfinite(entry.body->mass) || entry.body->mass <= 0.0 ||
               !std::isfinite(entry.body->moment_of_inertia) ||
-              entry.body->moment_of_inertia <= 0.0)))
-            return false;
+              entry.body->moment_of_inertia <= 0.0)) ||
+            !std::isfinite(rigid_inverse_mass(*entry.body)) ||
+            !std::isfinite(rigid_inverse_inertia(*entry.body)))
+            return fail();
         const double c = std::abs(std::cos(entry.angle_radians));
         const double s = std::abs(std::sin(entry.angle_radians));
         const Vector2 world_half{
@@ -355,7 +363,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
         const Aabb2D bounds{
             entry.body->position - world_half,
             entry.body->position + world_half};
-        if (!is_valid(bounds)) return false;
+        if (!is_valid(bounds)) return fail();
         const auto id = static_cast<std::uint32_t>(particles.size() + i + 1);
         proxies.push_back({id, bounds});
     }
@@ -363,7 +371,8 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
     auto& pairs = particle_rigid_pairs_scratch_;
     pairs.clear();
     if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_))
-        return false;
+        return fail();
+    contacts.reserve(pairs.size());
 
     // Gather all circle/OBB contacts before changing any body or particle state.
     for (const auto& pair : pairs) {
@@ -378,7 +387,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
         const std::size_t body_index =
             static_cast<std::size_t>(pair.second) - particles.size() - 1;
         if (particle_index >= particles.size() || body_index >= rigid_bodies.size())
-            return false;
+            return fail();
 
         const auto& entry = rigid_bodies[body_index];
         ParticleRigidContact2D contact;
@@ -390,7 +399,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             const double inverse_sum =
                 inverse_mass(particles[particle_index]) +
                 rigid_inverse_mass(*entry.body);
-            if (!std::isfinite(inverse_sum)) return false;
+            if (!std::isfinite(inverse_sum)) return fail();
             if (inverse_sum > 0.0) contacts.push_back(contact);
         }
     }
@@ -406,7 +415,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
         const double inverse_body = rigid_inverse_mass(body);
         const double inverse_inertia = rigid_inverse_inertia(body);
         const double inverse_sum = inverse_particle + inverse_body;
-        if (!std::isfinite(inverse_sum) || inverse_sum <= 0.0) return false;
+        if (!std::isfinite(inverse_sum) || inverse_sum <= 0.0) return fail();
 
         const double correction_depth =
             std::max(contact.penetration - penetration_slop, 0.0);
@@ -427,7 +436,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             const double radius_cross_normal = particle_rigid_cross(body_radius, contact.normal);
             const double denominator = inverse_sum +
                 radius_cross_normal * radius_cross_normal * inverse_inertia;
-            if (!std::isfinite(denominator) || denominator <= 0.0) return false;
+            if (!std::isfinite(denominator) || denominator <= 0.0) return fail();
             normal_impulse_magnitude =
                 -(1.0 + restitution) * normal_speed / denominator;
             const Vector2 impulse = contact.normal * normal_impulse_magnitude;
@@ -448,12 +457,12 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
                 const double radius_cross_tangent = particle_rigid_cross(body_radius, tangent);
                 const double denominator = inverse_sum +
                     radius_cross_tangent * radius_cross_tangent * inverse_inertia;
-                if (!std::isfinite(denominator) || denominator <= 0.0) return false;
+                if (!std::isfinite(denominator) || denominator <= 0.0) return fail();
                 double tangent_impulse =
                     -dot(post_normal_relative, tangent) / denominator;
                 const double maximum_friction =
                     friction * normal_impulse_magnitude;
-                if (!std::isfinite(maximum_friction)) return false;
+                if (!std::isfinite(maximum_friction)) return fail();
                 tangent_impulse = std::clamp(
                     tangent_impulse, -maximum_friction, maximum_friction);
                 const Vector2 impulse = tangent * tangent_impulse;
@@ -466,7 +475,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
         if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
             !body.position.is_finite() || !body.velocity.is_finite() ||
             !std::isfinite(body.angular_velocity))
-            return false;
+            return fail();
     }
     return true;
 }

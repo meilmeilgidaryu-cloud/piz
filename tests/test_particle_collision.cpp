@@ -167,6 +167,19 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle-to-static-OBB friction must reduce tangential velocity without reversal");
 
+    // Tiny positive masses whose reciprocals overflow must be rejected,
+    // and a failed call must not retain contacts from a prior successful frame.
+    piz::RigidBody2D invalid_mass_body;
+    invalid_mass_body.mass = std::numeric_limits<double>::denorm_min();
+    const std::vector<piz::CollisionBody2D> invalid_mass_shape{
+        {1, {{-0.5, -0.5}, {0.5, 0.5}}, &invalid_mass_body, {0.5, 0.5}, 0.0}};
+    std::vector<piz::Particle> invalid_mass_particles{falling};
+    if (pipeline.solve_against_rigid_bodies(
+            invalid_mass_particles, invalid_mass_shape, particle_rigid_contacts) ||
+        !particle_rigid_contacts.empty())
+        throw std::runtime_error(
+            "Particle-rigid solver must reject non-finite inverse mass and clear contacts");
+
     // Rotated OBB contact uses its true local geometry rather than the enclosing AABB.
     piz::RigidBody2D rotated_wall;
     rotated_wall.is_static = true;
