@@ -33,6 +33,7 @@ constexpr int kAddFluidButton = 1011;
 constexpr int kSphSettingsButton = 1012;
 constexpr int kSphPressureEdit = 1013;
 constexpr int kSphViscosityEdit = 1014;
+constexpr int kWavePulseButton = 1015;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -50,6 +51,7 @@ HWND g_add_fluid_button = nullptr;
 HWND g_sph_settings_button = nullptr;
 HWND g_sph_pressure_edit = nullptr;
 HWND g_sph_viscosity_edit = nullptr;
+HWND g_wave_pulse_button = nullptr;
 bool g_sph_settings_mode = false;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
@@ -133,6 +135,21 @@ void add_sph_fluid_cluster() {
         particle.mass = 0.05;
         g_simulation.sph_fluid().add_particle(particle);
     }
+}
+
+bool add_wave_impulse() {
+    auto& wave = g_simulation.wave_field();
+    if (!wave.is_configured()) {
+        piz::WaveFieldSettings2D settings;
+        settings.width = 65;
+        settings.height = 49;
+        settings.cell_spacing = 0.10;
+        settings.wave_speed = 1.0;
+        settings.damping = 0.08;
+        if (!wave.configure(settings)) return false;
+    }
+    const auto& settings = wave.settings();
+    return wave.add_impulse(settings.width / 2, settings.height / 2, 1.0);
 }
 
 void set_button_font(HWND control) {
@@ -227,6 +244,9 @@ void layout_controls(HWND window) {
         if (item.first) MoveWindow(item.first, item.second, field_y,
                                    field_width, field_height, TRUE);
     }
+    if (g_wave_pulse_button)
+        MoveWindow(g_wave_pulse_button, x + ui_scale(108), ui_scale(80),
+                   ui_scale(96), ui_scale(27), TRUE);
     if (g_sph_settings_button)
         MoveWindow(g_sph_settings_button, x + ui_scale(108), ui_scale(608),
                    ui_scale(96), ui_scale(27), TRUE);
@@ -358,10 +378,16 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, 82, 23, L"PHYSICS WORKBENCH", RGB(232, 239, 248), 16, true);
     const int header_status_x = area.right - 230 > 360 ? area.right - 230 : 360;
     draw_text(dc, header_status_x, 25,
-              L"CPU REFERENCE  |  120 Hz  |  SPH", RGB(145, 164, 188), 11, true);
+              L"CPU REFERENCE  |  120 Hz  |  SPH  |  WAVE", RGB(145, 164, 188), 10, true);
 
     fill_rect(dc, RECT{0, ui_scale(68), panel_width(), area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
+    draw_text(dc, 24, 105,
+              g_simulation.wave_field().is_configured()
+                  ? (g_simulation.last_wave_step_succeeded() ? L"WAVE FIELD READY" : L"WAVE CFL ERROR")
+                  : L"WAVE FIELD OFF",
+              g_simulation.last_wave_step_succeeded() ? RGB(111, 190, 225) : RGB(255, 105, 115),
+              8, true);
     draw_text(dc, 24, 360, L"RIGID BODIES", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 378, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 16, true);
     draw_text(dc, 24, 405, L"RB / PP / PR CONTACTS", RGB(128, 157, 190), 10, true);
@@ -439,7 +465,8 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     FrameRect(dc, &viewport, border);
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
-              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN", RGB(155, 178, 207), 12, true);
+              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN  P: WAVE PULSE",
+              RGB(155, 178, 207), 10, true);
 
     double origin_x = 0.0, origin_y = 0.0;
     camera_screen_origin(viewport, origin_x, origin_y);
@@ -475,6 +502,69 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     const int saved = SaveDC(dc);
     IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
                       viewport.right - 1, viewport.bottom - 1);
+
+    // Draw active wave cells as a signed heat field. Sampling stride is
+    // increased for large grids and distant zoom levels to bound GDI work.
+    const auto& wave = g_simulation.wave_field();
+    if (wave.is_configured() && wave.has_activity() &&
+        wave.maximum_absolute_displacement() > 0.0) {
+        const auto& wave_settings = wave.settings();
+        const std::size_t wave_width = wave_settings.width;
+        const std::size_t wave_height = wave_settings.height;
+        const std::size_t nodes = wave.node_count();
+        const double pixels_per_cell = wave_settings.cell_spacing * scale;
+        const std::size_t pixel_stride = static_cast<std::size_t>(
+            std::max(1.0, std::ceil(3.0 / std::max(pixels_per_cell, 1e-6))));
+        const std::size_t budget_stride = static_cast<std::size_t>(
+            std::max(1.0, std::ceil(std::sqrt(static_cast<double>(nodes) / 10000.0))));
+        const std::size_t stride = std::max(pixel_stride, budget_stride);
+        const int cell_pixels = std::max(1, static_cast<int>(std::lround(
+            wave_settings.cell_spacing * static_cast<double>(stride) * scale)));
+        constexpr std::array<COLORREF, 9> wave_colors{
+            RGB(37, 91, 163), RGB(44, 126, 196), RGB(60, 165, 207),
+            RGB(80, 177, 190), RGB(91, 111, 139),
+            RGB(208, 153, 91), RGB(231, 119, 72), RGB(244, 91, 71),
+            RGB(255, 67, 92)};
+        std::array<HBRUSH, wave_colors.size()> wave_brushes{};
+        for (std::size_t i = 0; i < wave_colors.size(); ++i)
+            wave_brushes[i] = CreateSolidBrush(wave_colors[i]);
+        HGDIOBJ old_wave_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+
+        const double origin_x =
+            -0.5 * static_cast<double>(wave_width - 1) * wave_settings.cell_spacing;
+        const double center_y_world = 2.5;
+        const double top_y_world =
+            center_y_world + 0.5 * static_cast<double>(wave_height - 1) *
+                wave_settings.cell_spacing;
+        const auto& field = wave.displacements();
+        const double maximum = wave.maximum_absolute_displacement();
+        for (std::size_t y = 0; y < wave_height; y += stride) {
+            const double world_y =
+                top_y_world - static_cast<double>(y) * wave_settings.cell_spacing;
+            const int screen_y = center_y -
+                static_cast<int>(std::lround(world_y * scale));
+            for (std::size_t x = 0; x < wave_width; x += stride) {
+                const double value = field[y * wave_width + x];
+                const double normalized = std::clamp(value / maximum, -1.0, 1.0);
+                if (std::abs(normalized) < 0.025) continue;
+                const int palette_index = std::clamp(
+                    static_cast<int>(std::lround((normalized + 1.0) * 4.0)),
+                    0, static_cast<int>(wave_colors.size() - 1));
+                const double world_x =
+                    origin_x + static_cast<double>(x) * wave_settings.cell_spacing;
+                const int screen_x = center_x +
+                    static_cast<int>(std::lround(world_x * scale));
+                HGDIOBJ old_wave_brush =
+                    SelectObject(dc, wave_brushes[static_cast<std::size_t>(palette_index)]);
+                Rectangle(dc, screen_x, screen_y,
+                          screen_x + cell_pixels + 1, screen_y + cell_pixels + 1);
+                SelectObject(dc, old_wave_brush);
+            }
+        }
+        SelectObject(dc, old_wave_pen);
+        for (auto brush : wave_brushes) DeleteObject(brush);
+    }
+
     // Render SPH density as a compact five-band palette. This gives immediate
     // visual feedback for compression without allocating a brush per particle.
     const auto& fluid_render_particles = g_simulation.sph_fluid().particles();
@@ -674,6 +764,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g_add_fluid_button = CreateWindowExW(0, L"BUTTON", L"Add SPH",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
             window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAddFluidButton)), nullptr, nullptr);
+        g_wave_pulse_button = CreateWindowExW(0, L"BUTTON", L"Wave pulse",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWavePulseButton)), nullptr, nullptr);
         g_mass_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMassEdit)), nullptr, nullptr);
         g_velocity_x_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
@@ -695,6 +788,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphViscosityEdit)), nullptr, nullptr);
         for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button,
                              g_add_body_button, g_add_fluid_button, g_sph_settings_button,
+                             g_wave_pulse_button,
                              g_apply_properties_button, g_static_toggle_button})
             set_button_font(control);
         for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
@@ -748,6 +842,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case kAddFluidButton:
             add_sph_fluid_cluster();
+            break;
+        case kWavePulseButton:
+            if (!add_wave_impulse())
+                MessageBoxW(window, L"Unable to configure or excite the wave field.",
+                            L"Wave field", MB_OK | MB_ICONWARNING);
             break;
         case kSphSettingsButton:
             g_sph_settings_mode = !g_sph_settings_mode;
@@ -888,6 +987,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
     case WM_KEYDOWN:
+        if (wparam == 'P') {
+            if (!add_wave_impulse())
+                MessageBoxW(window, L"Unable to configure or excite the wave field.",
+                            L"Wave field", MB_OK | MB_ICONWARNING);
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if (g_selected_body >= 0 &&
             static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
             auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];

@@ -21,6 +21,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 ## Workbench controls
 - Play/Pause, single simulation step, reset, add particles, add rigid body and add a 100-particle SPH fluid cluster
 - Open **SPH settings** in the sidebar to edit smoothing length, boundary radius, rest density, pressure stiffness and viscosity at runtime
+- Click **Wave pulse** or press P to configure and excite the 2D wave field
 - Left-click a rigid body to select it; selected body is outlined
 - Mouse wheel zooms around the cursor; middle mouse drag pans the scene
 - `S` toggles static/dynamic on the selected body
@@ -34,7 +35,7 @@ CCD now advances translational motion through a globally time-ordered impact loo
 
 Particle disks collide with other particles and oriented rigid bodies through the uniform-grid broadphase. Circle-circle and circle-OBB contacts use restitution, Coulomb friction and mass-weighted positional correction; off-centre circle-OBB impulses also transfer angular response to dynamic rigid bodies. Particle collision paths are currently discrete (no particle CCD).
 
-A separate 2D damped wave module solves the scalar wave equation on a fixed 2D grid with a second-order finite-difference integrator, fixed-zero boundaries, impulse sources and a 2D CFL stability check. It remains an independent CPU reference field until connected to the scene renderer and common time controls.
+A separate 2D damped wave module solves the scalar wave equation on a fixed 2D grid with a second-order finite-difference integrator, fixed-zero boundaries, impulse sources and a 2D CFL stability check. It advances on the main fixed-step clock; the workbench configures a 65x49 field on the first Wave pulse button click or P keypress, then renders signed displacement as a blue-to-orange heat field. An inactive, unconfigured wave field adds no per-step solver work.
 
 A separate 2D SPH module computes particle density with a poly6 kernel, non-negative equation-of-state pressure with a spiky gradient, and symmetric pairwise viscosity using uniform-grid neighbors. It advances on the same fixed-step clock as the main Simulation and is rendered as a distinct teal particle layer in the workbench. It is coupled to rigid-body OBB boundaries through the existing circle/OBB impulse solver, including restitution, Coulomb friction and contact telemetry. The boundary sampling radius is independently configurable through `SphFluidSettings2D::boundary_particle_radius` (default 0.1) rather than being tied to the smoothing length. The density estimate does not yet include boundary-sample contributions, so wall-adjacent density correction remains a future accuracy improvement.
 
