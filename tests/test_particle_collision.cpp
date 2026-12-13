@@ -120,7 +120,7 @@ void test_particle_collision() {
     if (!pipeline.solve_against_rigid_bodies(
             incoming_particles, dynamic_shape, particle_rigid_contacts, 0.0, 0.0) ||
         particle_rigid_contacts.size() != 1 ||
-        std::abs(incoming_particles[0].velocity.y - 1.0 / 3.0) > 1e-7 ||
+        std::abs(incoming_particles[0].velocity.y + 1.0 / 3.0) > 1e-7 ||
         std::abs(dynamic_box.velocity.y + 1.0 / 3.0) > 1e-7 ||
         std::abs(incoming_particles[0].mass * incoming_particles[0].velocity.y +
                  dynamic_box.mass * dynamic_box.velocity.y - momentum_before) > 1e-7)

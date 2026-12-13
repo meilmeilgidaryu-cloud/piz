@@ -25,13 +25,13 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 - `S` toggles static/dynamic on the selected body
 - `+` / `-` adjusts selected dynamic-body mass
 - Arrow keys change the selected dynamic body's velocity
-- Red markers show rigid-body contacts; cyan markers show particle-circle contacts
+- Red markers show rigid-body contacts; cyan markers show particle-particle and particle-rigid contacts
 
 ## Current continuous-collision limits
 
 CCD now advances translational motion through a globally time-ordered impact loop. After each impact, the remaining portion of the fixed step is reswept so transferred velocity can trigger further impacts (including simple multi-body chains). Rotating-shape sweeps remain deferred to the discrete OBB SAT path. Translational CCD now applies its impact impulse at the reconstructed AABB contact point, including angular effective mass and torque; Coulomb tangential friction is applied at the CCD impact point and bounded by the normal impulse; persistent/resting friction remains in the discrete solver. The scheduler has a bounded event budget and reports failure if that budget is exhausted; dense or highly constrained high-speed scenes still require additional stress testing. `SimulationSettings::friction` configures the non-negative Coulomb coefficient used by both CCD impacts and the discrete contact solver.
 
-Particle disks now collide with other particles through the uniform-grid broadphase and a discrete circle-contact solver with restitution, Coulomb friction and positional correction. Particle collisions are currently discrete (no particle CCD), and particles do not yet collide with rigid bodies; these are explicit follow-up integration tasks.
+Particle disks collide with other particles and oriented rigid bodies through the uniform-grid broadphase. Circle-circle and circle-OBB contacts use restitution, Coulomb friction and mass-weighted positional correction; off-centre circle-OBB impulses also transfer angular response to dynamic rigid bodies. Particle collision paths are currently discrete (no particle CCD).
 
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.

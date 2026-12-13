@@ -285,11 +285,12 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
     draw_text(dc, 24, 360, L"RIGID BODIES", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 378, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 16, true);
-    draw_text(dc, 24, 405, L"RIGID / PARTICLE CONTACTS", RGB(128, 157, 190), 10, true);
+    draw_text(dc, 24, 405, L"RB / PP / PR CONTACTS", RGB(128, 157, 190), 10, true);
     draw_text(dc, 24, 423,
               std::to_wstring(g_simulation.collision_contacts().size()) + L" / " +
-              std::to_wstring(g_simulation.particle_collision_contacts().size()),
-              RGB(235, 241, 250), 15, true);
+              std::to_wstring(g_simulation.particle_collision_contacts().size()) + L" / " +
+              std::to_wstring(g_simulation.particle_rigid_collision_contacts().size()),
+              RGB(235, 241, 250), 13, true);
     draw_text(dc, 24, 450, L"STATUS", RGB(128, 157, 190), 11);
     const bool collision_ok = g_simulation.last_collision_step_succeeded();
     const wchar_t* status_text = !collision_ok ? L"COLLISION ERROR" :
@@ -382,6 +383,17 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     HGDIOBJ old_particle_contact_brush =
         SelectObject(dc, particle_contact_brush);
     for (const auto& contact : g_simulation.particle_collision_contacts()) {
+        const int x = center_x + static_cast<int>(contact.point.x * scale);
+        const int y = center_y - static_cast<int>(contact.point.y * scale);
+        const int nx = x + static_cast<int>(contact.normal.x * 0.35 * scale);
+        const int ny = y - static_cast<int>(contact.normal.y * 0.35 * scale);
+        MoveToEx(dc, x, y, nullptr);
+        LineTo(dc, nx, ny);
+        Ellipse(dc, x - 4, y - 4, x + 4, y + 4);
+        Ellipse(dc, nx - 2, ny - 2, nx + 2, ny + 2);
+    }
+
+    for (const auto& contact : g_simulation.particle_rigid_collision_contacts()) {
         const int x = center_x + static_cast<int>(contact.point.x * scale);
         const int y = center_y - static_cast<int>(contact.point.y * scale);
         const int nx = x + static_cast<int>(contact.normal.x * 0.35 * scale);
