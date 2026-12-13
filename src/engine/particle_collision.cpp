@@ -218,7 +218,7 @@ namespace {
            body.moment_of_inertia > 0.0 ? 1.0 / body.moment_of_inertia : 0.0;
 }
 
-[[nodiscard]] double cross(const Vector2& a, const Vector2& b) noexcept {
+[[nodiscard]] double particle_rigid_cross(const Vector2& a, const Vector2& b) noexcept {
     return a.x * b.y - a.y * b.x;
 }
 
@@ -420,7 +420,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
         const double normal_speed = dot(relative_velocity, contact.normal);
         double normal_impulse_magnitude = 0.0;
         if (normal_speed < 0.0) {
-            const double radius_cross_normal = cross(body_radius, contact.normal);
+            const double radius_cross_normal = particle_rigid_cross(body_radius, contact.normal);
             const double denominator = inverse_sum +
                 radius_cross_normal * radius_cross_normal * inverse_inertia;
             if (!std::isfinite(denominator) || denominator <= 0.0) return false;
@@ -430,7 +430,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             particle.velocity = particle.velocity - impulse * inverse_particle;
             body.velocity += impulse * inverse_body;
             body.angular_velocity +=
-                cross(body_radius, impulse) * inverse_inertia;
+                particle_rigid_cross(body_radius, impulse) * inverse_inertia;
         }
 
         if (friction > 0.0 && normal_impulse_magnitude > 0.0) {
@@ -441,7 +441,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             const double tangent_length = std::hypot(tangent.x, tangent.y);
             if (tangent_length > 1e-12) {
                 tangent = tangent / tangent_length;
-                const double radius_cross_tangent = cross(body_radius, tangent);
+                const double radius_cross_tangent = particle_rigid_cross(body_radius, tangent);
                 const double denominator = inverse_sum +
                     radius_cross_tangent * radius_cross_tangent * inverse_inertia;
                 if (!std::isfinite(denominator) || denominator <= 0.0) return false;
@@ -455,7 +455,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
                 const Vector2 impulse = tangent * tangent_impulse;
                 particle.velocity = particle.velocity - impulse * inverse_particle;
                 body.velocity += impulse * inverse_body;
-                body.angular_velocity += cross(body_radius, impulse) * inverse_inertia;
+                body.angular_velocity += particle_rigid_cross(body_radius, impulse) * inverse_inertia;
             }
         }
 
