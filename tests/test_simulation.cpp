@@ -28,6 +28,7 @@ void test_simulation() {
     // Integrated particle-particle contacts share the fixed-step world clock.
     piz::SimulationSettings particle_settings;
     particle_settings.gravity = {0.0, 0.0};
+    particle_settings.restitution = 1.0;
     piz::Simulation particle_world(particle_settings);
     piz::Particle particle_left;
     particle_left.position = {-0.4, 0.0};
