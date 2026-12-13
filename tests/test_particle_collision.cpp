@@ -147,6 +147,25 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle collision must resolve against the actual rotated OBB surface");
 
+    // Rigid-rigid broadphase pairs are not particle-rigid contacts and must
+    // be ignored, including when the particle array is empty.
+    piz::RigidBody2D overlap_a;
+    piz::RigidBody2D overlap_b;
+    overlap_a.is_static = true;
+    overlap_b.is_static = true;
+    overlap_a.position = {0.0, 0.0};
+    overlap_b.position = {0.2, 0.0};
+    const std::vector<piz::CollisionBody2D> overlapping_rigid_shapes{
+        {1, {{-0.5, -0.5}, {0.5, 0.5}}, &overlap_a, {0.5, 0.5}, 0.0},
+        {2, {{-0.3, -0.5}, {0.7, 0.5}}, &overlap_b, {0.5, 0.5}, 0.0}
+    };
+    std::vector<piz::Particle> no_particles;
+    if (!pipeline.solve_against_rigid_bodies(
+            no_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        !particle_rigid_contacts.empty())
+        throw std::runtime_error(
+            "Particle-rigid pipeline must ignore rigid-rigid broadphase pairs");
+
     // Exact coincident centers use a deterministic fallback normal.
     std::vector<piz::Particle> coincident(2);
     coincident[0].radius = 0.5;

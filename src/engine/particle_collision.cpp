@@ -363,7 +363,10 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
 
     // Gather all circle/OBB contacts before changing any body or particle state.
     for (const auto& pair : pairs) {
-        if (pair.first == 0 || pair.second <= particles.size() ||
+        // IDs [1, particle_count] belong to particles; the following
+        // range belongs to rigid bodies. Ignore rigid-rigid broadphase pairs.
+        if (pair.first == 0 || pair.first > particles.size() ||
+            pair.second <= particles.size() ||
             pair.second > particles.size() + rigid_bodies.size())
             continue;
         const std::size_t particle_index =
