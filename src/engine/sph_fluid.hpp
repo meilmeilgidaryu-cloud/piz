@@ -65,6 +65,8 @@ private:
     ParticleCollisionPipeline2D boundary_collision_pipeline_;
     std::vector<SphFluidParticle2D> particles_;
     std::vector<Particle> boundary_particles_scratch_;
+    std::vector<RigidBody2D> boundary_rigid_bodies_scratch_;
+    std::vector<CollisionBody2D> boundary_shapes_scratch_;
     std::vector<ParticleRigidContact2D> boundary_contacts_;
 
     // Retained scratch buffers limit allocator churn on low-core CPUs.

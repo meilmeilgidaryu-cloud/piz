@@ -57,6 +57,8 @@ SphFluidParticle2D& SphFluid2D::add_particle(const SphFluidParticle2D& particle)
 void SphFluid2D::clear() noexcept {
     particles_.clear();
     boundary_particles_scratch_.clear();
+    boundary_rigid_bodies_scratch_.clear();
+    boundary_shapes_scratch_.clear();
     boundary_contacts_.clear();
     last_candidate_pair_count_ = 0;
     last_neighbor_pair_count_ = 0;
@@ -252,17 +254,37 @@ bool SphFluid2D::resolve_rigid_boundaries(
         target.accumulated_force = {};
     }
 
+    // Work against private copies of the rigid bodies. The mixed collision
+    // solver can reject a numerically invalid later contact after resolving an
+    // earlier one; committing only after full success keeps the entire fluid /
+    // boundary interaction atomic for the caller.
+    auto& body_copies = boundary_rigid_bodies_scratch_;
+    auto& shape_copies = boundary_shapes_scratch_;
+    body_copies.resize(rigid_bodies.size());
+    shape_copies.resize(rigid_bodies.size());
+    for (std::size_t i = 0; i < rigid_bodies.size(); ++i) {
+        if (rigid_bodies[i].body == nullptr) {
+            boundary_contacts_.clear();
+            return false;
+        }
+        body_copies[i] = *rigid_bodies[i].body;
+        shape_copies[i] = rigid_bodies[i];
+        shape_copies[i].body = &body_copies[i];
+    }
+
     if (!boundary_collision_pipeline_.solve_against_rigid_bodies(
-            proxies, rigid_bodies, boundary_contacts_, restitution, friction)) {
+            proxies, shape_copies, boundary_contacts_, restitution, friction)) {
         boundary_contacts_.clear();
         return false;
     }
 
-    // Only commit boundary response after the complete mixed-contact solve succeeds.
+    // Commit all fluid and rigid states together only after every contact passes.
     for (std::size_t i = 0; i < particles_.size(); ++i) {
         particles_[i].position = proxies[i].position;
         particles_[i].velocity = proxies[i].velocity;
     }
+    for (std::size_t i = 0; i < rigid_bodies.size(); ++i)
+        *rigid_bodies[i].body = body_copies[i];
     return true;
 }
 
