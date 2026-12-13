@@ -222,6 +222,37 @@ void test_sph_fluid() {
         throw std::runtime_error(
             "SPH particles must resolve static OBB boundaries and expose contact telemetry");
 
+    // An off-centre SPH boundary impact must transfer momentum and spin
+    // to a dynamic OBB through the shared circle/OBB impulse solver.
+    piz::SphFluid2D dynamic_boundary_fluid(boundary_settings);
+    piz::SphFluidParticle2D dynamic_boundary_particle;
+    dynamic_boundary_particle.position = {0.3, 0.55};
+    dynamic_boundary_particle.velocity = {0.0, -1.0};
+    dynamic_boundary_particle.mass = 0.05;
+    dynamic_boundary_fluid.add_particle(dynamic_boundary_particle);
+    piz::RigidBody2D dynamic_boundary_body;
+    dynamic_boundary_body.mass = 2.0;
+    dynamic_boundary_body.moment_of_inertia = 1.0;
+    const std::vector<piz::CollisionBody2D> dynamic_boundary_shape{
+        {1, {{-0.5, -0.5}, {0.5, 0.5}}, &dynamic_boundary_body,
+         {0.5, 0.5}, 0.0}
+    };
+    const double boundary_momentum_before =
+        dynamic_boundary_particle.mass * dynamic_boundary_particle.velocity.y +
+        dynamic_boundary_body.mass * dynamic_boundary_body.velocity.y;
+    if (!dynamic_boundary_fluid.step(0.001) ||
+        !dynamic_boundary_fluid.resolve_rigid_boundaries(
+            dynamic_boundary_shape, 0.0, 0.0) ||
+        dynamic_boundary_fluid.boundary_contacts().size() != 1 ||
+        !(dynamic_boundary_body.velocity.y < 0.0) ||
+        std::abs(dynamic_boundary_body.angular_velocity) < 1e-6 ||
+        std::abs(dynamic_boundary_fluid.particles()[0].mass *
+                     dynamic_boundary_fluid.particles()[0].velocity.y +
+                 dynamic_boundary_body.mass * dynamic_boundary_body.velocity.y -
+                 boundary_momentum_before) > 1e-8)
+        throw std::runtime_error(
+            "Off-centre SPH boundary impact must transfer spin and conserve momentum");
+
     bool invalid_settings_rejected = false;
     try {
         auto invalid = pressure_settings;
