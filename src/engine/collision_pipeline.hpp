@@ -40,8 +40,10 @@ public:
     [[nodiscard]] bool detect(const std::vector<CollisionBody2D>& bodies,
                               std::vector<CollisionContact2D>& contacts) const {
         contacts.clear();
-        std::vector<BroadphaseProxy2D> proxies;
-        std::vector<std::pair<std::uint32_t, const CollisionBody2D*>> by_id;
+        auto& proxies = detect_proxies_scratch_;
+        auto& by_id = detect_by_id_scratch_;
+        proxies.clear();
+        by_id.clear();
         proxies.reserve(bodies.size());
         by_id.reserve(bodies.size());
         for (const auto& entry : bodies) {
@@ -68,7 +70,8 @@ public:
             return it != by_id.end() && it->first == id ? it->second : nullptr;
         };
 
-        std::vector<BroadphasePair2D> pairs;
+        auto& pairs = detect_pairs_scratch_;
+        pairs.clear();
         if (!broadphase_.compute_pairs(proxies, pairs)) return false;
         contacts.reserve(pairs.size());
         for (const auto& pair : pairs) {
@@ -102,7 +105,8 @@ public:
             !std::isfinite(penetration_slop) || penetration_slop < 0.0)
             return false;
 
-        std::vector<std::pair<std::uint32_t, RigidBody2D*>> by_id;
+        auto& by_id = solve_by_id_scratch_;
+        by_id.clear();
         by_id.reserve(bodies.size());
         for (const auto& entry : bodies) {
             if (entry.body == nullptr || !is_valid(entry.bounds)) return false;
@@ -119,12 +123,9 @@ public:
                 [](const auto& entry, std::uint32_t value) { return entry.first < value; });
             return it != by_id.end() && it->first == id ? it->second : nullptr;
         };
-        struct ContactSolveState {
-            RigidBody2D* body_a{nullptr};
-            RigidBody2D* body_b{nullptr};
-            std::array<ContactImpulseState2D, 2> impulses{};
-        };
-        std::vector<ContactSolveState> solve_states(contacts.size());
+        auto& solve_states = solve_states_scratch_;
+        solve_states.clear();
+        solve_states.resize(contacts.size());
         for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
             const auto& contact = contacts[contact_index];
             auto* body_a = find_body(contact.body_a);
@@ -633,9 +634,20 @@ public:
     }
 
 private:
+    struct ContactSolveState {
+        RigidBody2D* body_a{nullptr};
+        RigidBody2D* body_b{nullptr};
+        std::array<ContactImpulseState2D, 2> impulses{};
+    };
+
     UniformGridBroadphase2D broadphase_;
-    // Scratch buffers are retained to avoid heap churn in the time-ordered CCD loop.
-    // Like the simulation itself, a pipeline instance must not be stepped concurrently.
+    // Scratch buffers are retained across calls to avoid per-step heap churn.
+    // A pipeline instance is intentionally single-threaded/non-reentrant.
+    mutable std::vector<BroadphaseProxy2D> detect_proxies_scratch_;
+    mutable std::vector<std::pair<std::uint32_t, const CollisionBody2D*>> detect_by_id_scratch_;
+    mutable std::vector<BroadphasePair2D> detect_pairs_scratch_;
+    mutable std::vector<std::pair<std::uint32_t, RigidBody2D*>> solve_by_id_scratch_;
+    mutable std::vector<ContactSolveState> solve_states_scratch_;
     mutable std::vector<BroadphaseProxy2D> scheduler_proxies_scratch_;
     mutable std::vector<BroadphasePair2D> scheduler_pairs_scratch_;
 };
