@@ -453,13 +453,19 @@ public:
                           initial_bounds[i].max + offset};
         };
 
+        // Retain broadphase storage across collision events and simulation steps.
+        // A pipeline instance is intentionally single-threaded/non-reentrant.
+        auto& proxies = scheduler_proxies_scratch_;
+        auto& pairs = scheduler_pairs_scratch_;
+        proxies.reserve(bodies.size());
+        pairs.reserve(bodies.size());
+
         double remaining = delta_seconds;
         const std::size_t event_limit = std::min<std::size_t>(
             4096, std::max<std::size_t>(32, bodies.size() * bodies.size() * 4));
         std::size_t event_count = 0;
         while (remaining > 1e-12) {
-            std::vector<BroadphaseProxy2D> proxies;
-            proxies.reserve(bodies.size());
+            proxies.clear();
             for (std::size_t i = 0; i < bodies.size(); ++i) {
                 const Aabb2D current = bounds_at(i);
                 const auto& body = *bodies[i].body;
@@ -473,7 +479,7 @@ public:
                 proxies.push_back({bodies[i].id, swept});
             }
 
-            std::vector<BroadphasePair2D> pairs;
+            pairs.clear();
             if (!broadphase_.compute_pairs(proxies, pairs)) return false;
             bool found = false;
             double earliest_seconds = remaining;
@@ -628,6 +634,10 @@ public:
 
 private:
     UniformGridBroadphase2D broadphase_;
+    // Scratch buffers are retained to avoid heap churn in the time-ordered CCD loop.
+    // Like the simulation itself, a pipeline instance must not be stepped concurrently.
+    mutable std::vector<BroadphaseProxy2D> scheduler_proxies_scratch_;
+    mutable std::vector<BroadphasePair2D> scheduler_pairs_scratch_;
 };
 
 } // namespace piz
