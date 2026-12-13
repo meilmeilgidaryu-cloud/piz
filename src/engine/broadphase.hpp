@@ -48,13 +48,14 @@ public:
         std::vector<std::size_t> overflow;
         constexpr auto low = std::numeric_limits<std::int64_t>::min() + 1;
         constexpr auto high = std::numeric_limits<std::int64_t>::max() - 1;
-        for (const auto& proxy : proxies) {
+        for (std::size_t proxy_index = 0; proxy_index < proxies.size(); ++proxy_index) {
+            const auto& proxy = proxies[proxy_index];
             std::int64_t min_x{}, min_y{}, max_x{}, max_y{};
             if (!to_cell(proxy.bounds.min.x, min_x) || !to_cell(proxy.bounds.min.y, min_y) ||
                 !to_cell(proxy.bounds.max.x, max_x) || !to_cell(proxy.bounds.max.y, max_y) ||
                 min_x < low || min_y < low || max_x > high || max_y > high ||
                 min_x > max_x || min_y > max_y) {
-                overflow.push_back(static_cast<std::size_t>(&proxy - proxies.data()));
+                overflow.push_back(proxy_index);
                 continue;
             }
             const long double width = static_cast<long double>(max_x) -
@@ -64,13 +65,13 @@ public:
             const long double cell_count = width * height;
             if (!std::isfinite(cell_count) ||
                 cell_count > static_cast<long double>(max_cells_per_proxy_)) {
-                overflow.push_back(static_cast<std::size_t>(&proxy - proxies.data()));
+                overflow.push_back(proxy_index)
                 continue;
             }
             for (auto x = min_x;; ++x) {
                 for (auto y = min_y;; ++y) {
                     entries.push_back({x, y, min_x, min_y,
-                                       static_cast<std::size_t>(&proxy - proxies.data())});
+                                       proxy_index});
                     if (y == max_y) break;
                 }
                 if (x == max_x) break;

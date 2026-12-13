@@ -85,6 +85,23 @@ void test_broadphase() {
             std::binary_search(pairs.begin(), pairs.end(), piz::BroadphasePair2D{21, 22}),
             "Same-cell AABB overlaps must be retained");
 
+    // Coordinates outside the representable grid-index range use the
+    // fallback without narrowing or losing overlapping pairs.
+    const std::vector<piz::BroadphaseProxy2D> extreme_coordinates{
+        {40, {{1.0e30, 1.0e30}, {1.0e30 + 1.0e15, 1.0e30 + 1.0e15}}},
+        {41, {{1.0e30, 1.0e30}, {1.0e30 + 5.0e14, 1.0e30 + 5.0e14}}},
+        {42, {{-1.0e30, -1.0e30}, {-1.0e30 + 1.0e15, -1.0e30 + 1.0e15}}}
+    };
+    require(grid.compute_pairs(extreme_coordinates, pairs),
+            "Finite extreme-coordinate proxies must use the safe fallback");
+    require(pairs == std::vector<piz::BroadphasePair2D>{{40, 41}},
+            "Extreme-coordinate fallback must retain overlaps and filter distant proxies");
+    auto reversed_extreme = extreme_coordinates;
+    std::reverse(reversed_extreme.begin(), reversed_extreme.end());
+    require(grid.compute_pairs(reversed_extreme, pairs) &&
+            pairs == std::vector<piz::BroadphasePair2D>{{40, 41}},
+            "Extreme-coordinate fallback must be deterministic under input reordering");
+
     const std::vector<piz::BroadphaseProxy2D> duplicate_ids{
         {4, {{0.0, 0.0}, {1.0, 1.0}}},
         {4, {{2.0, 2.0}, {3.0, 3.0}}}
