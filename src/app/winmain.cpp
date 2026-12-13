@@ -285,8 +285,11 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
     draw_text(dc, 24, 360, L"RIGID BODIES", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 378, std::to_wstring(g_simulation.rigid_bodies().size()), RGB(235, 241, 250), 16, true);
-    draw_text(dc, 24, 405, L"CONTACTS", RGB(128, 157, 190), 11);
-    draw_text(dc, 24, 423, std::to_wstring(g_simulation.collision_contacts().size()), RGB(235, 241, 250), 16, true);
+    draw_text(dc, 24, 405, L"RIGID / PARTICLE CONTACTS", RGB(128, 157, 190), 10, true);
+    draw_text(dc, 24, 423,
+              std::to_wstring(g_simulation.collision_contacts().size()) + L" / " +
+              std::to_wstring(g_simulation.particle_collision_contacts().size()),
+              RGB(235, 241, 250), 15, true);
     draw_text(dc, 24, 450, L"STATUS", RGB(128, 157, 190), 11);
     const bool collision_ok = g_simulation.last_collision_step_succeeded();
     const wchar_t* status_text = !collision_ok ? L"COLLISION ERROR" :
@@ -367,8 +370,32 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     for (const auto& particle : g_simulation.particles()) {
         const int x = center_x + static_cast<int>(particle.position.x * scale);
         const int y = center_y - static_cast<int>(particle.position.y * scale);
-        Ellipse(dc, x - 5, y - 5, x + 5, y + 5);
+        const int radius = static_cast<int>(std::lround(
+            std::clamp(particle.radius * scale, 3.0, 24.0)));
+        Ellipse(dc, x - radius, y - radius, x + radius, y + radius);
     }
+
+    // Particle-circle contacts use a distinct cyan marker from rigid-body contacts.
+    HPEN particle_contact_pen = CreatePen(PS_SOLID, 2, RGB(91, 225, 190));
+    HGDIOBJ old_particle_contact_pen = SelectObject(dc, particle_contact_pen);
+    HBRUSH particle_contact_brush = CreateSolidBrush(RGB(91, 225, 190));
+    HGDIOBJ old_particle_contact_brush =
+        SelectObject(dc, particle_contact_brush);
+    for (const auto& contact : g_simulation.particle_collision_contacts()) {
+        const int x = center_x + static_cast<int>(contact.point.x * scale);
+        const int y = center_y - static_cast<int>(contact.point.y * scale);
+        const int nx = x + static_cast<int>(contact.normal.x * 0.35 * scale);
+        const int ny = y - static_cast<int>(contact.normal.y * 0.35 * scale);
+        MoveToEx(dc, x, y, nullptr);
+        LineTo(dc, nx, ny);
+        Ellipse(dc, x - 4, y - 4, x + 4, y + 4);
+        Ellipse(dc, nx - 2, ny - 2, nx + 2, ny + 2);
+    }
+    SelectObject(dc, old_particle_contact_brush);
+    SelectObject(dc, old_particle_contact_pen);
+    DeleteObject(particle_contact_brush);
+    DeleteObject(particle_contact_pen);
+
     SelectObject(dc, old_pen);
     SelectObject(dc, old_brush);
     DeleteObject(particle_pen);
