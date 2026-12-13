@@ -81,6 +81,8 @@ void Simulation::advance(double frame_delta_seconds) {
 }
 
 void Simulation::step() {
+    // Never expose contacts from an earlier frame if this step fails before detection.
+    collision_contacts_.clear();
     for (auto& particle : particles_) {
         if (!particle.is_static)
             particle.apply_force(settings_.gravity * particle.mass);

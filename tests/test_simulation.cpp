@@ -351,6 +351,26 @@ void test_simulation() {
         throw std::runtime_error(
             "Off-centre CCD impact must produce equal-and-opposite angular response");
 
+    // A failed CCD step must not leave the previous frame's contacts visible.
+    piz::Simulation failed_step_world;
+    piz::RigidBody2D failed_floor;
+    failed_floor.is_static = true;
+    failed_step_world.add_rigid_body(failed_floor, {2.0, 0.5});
+    piz::RigidBody2D failed_box;
+    failed_box.position = {0.0, 0.8};
+    failed_step_world.add_rigid_body(failed_box, {0.5, 0.5});
+    failed_step_world.step();
+    if (!failed_step_world.last_collision_step_succeeded() ||
+        failed_step_world.collision_contacts().empty())
+        throw std::runtime_error("Failure regression fixture must first produce a contact");
+    failed_step_world.rigid_bodies()[1].velocity.x =
+        std::numeric_limits<double>::quiet_NaN();
+    failed_step_world.step();
+    if (failed_step_world.last_collision_step_succeeded() ||
+        !failed_step_world.collision_contacts().empty())
+        throw std::runtime_error(
+            "Failed collision steps must clear stale contacts from the previous frame");
+
     bool invalid_body_rejected = false;
     try {
         world.add_rigid_body({}, {0.0, 1.0});
