@@ -48,6 +48,28 @@ void test_broadphase() {
     require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 5}) == pairs.end(),
             "Fallback must reject distant non-overlapping proxies");
 
+    const std::vector<piz::BroadphaseProxy2D> overlapping_oversized{
+        {8, {{-100.0, -100.0}, {100.0, 100.0}}},
+        {9, {{90.0, 90.0}, {110.0, 110.0}}},
+        {10, {{300.0, 300.0}, {310.0, 310.0}}}
+    };
+    require(limited.compute_pairs(overlapping_oversized, pairs),
+            "Multiple oversized proxies must be accepted");
+    require(std::binary_search(pairs.begin(), pairs.end(), piz::BroadphasePair2D{8, 9}),
+            "Overlapping oversized proxies must be paired");
+    require(!std::binary_search(pairs.begin(), pairs.end(), piz::BroadphasePair2D{8, 10}),
+            "Distant oversized proxies must be filtered");
+
+
+    const std::vector<piz::BroadphaseProxy2D> touching{
+        {30, {{0.0, 0.0}, {1.0, 1.0}}},
+        {31, {{1.0, 0.25}, {2.0, 0.75}}}
+    };
+    require(grid.compute_pairs(touching, pairs),
+            "Boundary-touching AABBs must be accepted");
+    require(pairs == std::vector<piz::BroadphasePair2D>{{30, 31}},
+            "Inclusive AABB boundary contact must remain a candidate");
+
     // Sharing a grid cell is not sufficient: separated AABBs must be filtered
     // before candidate pairs reach the narrowphase.
     const std::vector<piz::BroadphaseProxy2D> same_cell_separated{
