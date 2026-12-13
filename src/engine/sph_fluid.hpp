@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/broadphase.hpp"
+#include "engine/particle_collision.hpp"
 #include "engine/vector2.hpp"
 
 #include <cstddef>
@@ -34,6 +35,9 @@ public:
     SphFluidParticle2D& add_particle(const SphFluidParticle2D& particle = {});
     void clear() noexcept;
     [[nodiscard]] bool step(double delta_seconds);
+    [[nodiscard]] bool resolve_rigid_boundaries(
+        const std::vector<CollisionBody2D>& rigid_bodies,
+        double restitution = 0.0, double friction = 0.5);
 
     [[nodiscard]] const std::vector<SphFluidParticle2D>& particles() const noexcept {
         return particles_;
@@ -50,11 +54,17 @@ public:
     [[nodiscard]] std::size_t last_neighbor_pair_count() const noexcept {
         return last_neighbor_pair_count_;
     }
+    [[nodiscard]] const std::vector<ParticleRigidContact2D>& boundary_contacts() const noexcept {
+        return boundary_contacts_;
+    }
 
 private:
     SphFluidSettings2D settings_;
     UniformGridBroadphase2D broadphase_;
+    ParticleCollisionPipeline2D boundary_collision_pipeline_;
     std::vector<SphFluidParticle2D> particles_;
+    std::vector<Particle> boundary_particles_scratch_;
+    std::vector<ParticleRigidContact2D> boundary_contacts_;
 
     // Retained scratch buffers limit allocator churn on low-core CPUs.
     // A fluid instance is single-threaded and must not be stepped concurrently.

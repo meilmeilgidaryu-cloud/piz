@@ -198,6 +198,30 @@ void test_sph_fluid() {
                 "Failed SPH steps must not partially commit particle state");
     }
 
+    // SPH particles also resolve against static oriented-box boundaries.
+    piz::SphFluidSettings2D boundary_settings;
+    boundary_settings.gravity = {};
+    boundary_settings.pressure_stiffness = 0.0;
+    boundary_settings.viscosity = 0.0;
+    piz::SphFluid2D boundary_fluid(boundary_settings);
+    piz::SphFluidParticle2D boundary_particle;
+    boundary_particle.position = {0.0, 0.55};
+    boundary_particle.velocity = {0.0, -1.0};
+    boundary_particle.mass = 0.05;
+    boundary_fluid.add_particle(boundary_particle);
+    piz::RigidBody2D boundary_floor;
+    boundary_floor.is_static = true;
+    const std::vector<piz::CollisionBody2D> boundary_shapes{
+        {1, {{-5.0, -0.5}, {5.0, 0.5}}, &boundary_floor, {5.0, 0.5}, 0.0}
+    };
+    if (!boundary_fluid.step(0.001) ||
+        !boundary_fluid.resolve_rigid_boundaries(boundary_shapes, 0.0, 0.0) ||
+        boundary_fluid.boundary_contacts().size() != 1 ||
+        !(boundary_fluid.particles()[0].position.y > 0.55) ||
+        !(boundary_fluid.particles()[0].velocity.y > -1.0))
+        throw std::runtime_error(
+            "SPH particles must resolve static OBB boundaries and expose contact telemetry");
+
     bool invalid_settings_rejected = false;
     try {
         auto invalid = pressure_settings;

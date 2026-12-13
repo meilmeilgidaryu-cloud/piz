@@ -29,7 +29,9 @@ constexpr double kPi = 3.141592653589793238462643383279502884;
 } // namespace
 
 SphFluid2D::SphFluid2D(SphFluidSettings2D settings)
-    : settings_(settings), broadphase_(settings.smoothing_length * 0.5, 4096) {
+    : settings_(settings),
+      broadphase_(settings.smoothing_length * 0.5, 4096),
+      boundary_collision_pipeline_(settings.smoothing_length) {
     if (!valid_settings(settings_))
         throw std::invalid_argument("SPH settings must be finite and within valid ranges");
     const double h2 = settings_.smoothing_length * settings_.smoothing_length;
@@ -52,11 +54,14 @@ SphFluidParticle2D& SphFluid2D::add_particle(const SphFluidParticle2D& particle)
 
 void SphFluid2D::clear() noexcept {
     particles_.clear();
+    boundary_particles_scratch_.clear();
+    boundary_contacts_.clear();
     last_candidate_pair_count_ = 0;
     last_neighbor_pair_count_ = 0;
 }
 
 bool SphFluid2D::step(double delta_seconds) {
+    boundary_contacts_.clear();
     last_candidate_pair_count_ = 0;
     last_neighbor_pair_count_ = 0;
     if (!std::isfinite(delta_seconds) || delta_seconds <= 0.0 ||
@@ -214,5 +219,50 @@ bool SphFluid2D::step(double delta_seconds) {
     }
     return true;
 }
+
+bool SphFluid2D::resolve_rigid_boundaries(
+    const std::vector<CollisionBody2D>& rigid_bodies,
+    double restitution,
+    double friction) {
+    boundary_contacts_.clear();
+    if (!std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0 ||
+        !std::isfinite(friction) || friction < 0.0)
+        return false;
+    if (particles_.empty() || rigid_bodies.empty()) return true;
+
+    const double boundary_radius = settings_.smoothing_length * 0.2;
+    if (!std::isfinite(boundary_radius) || boundary_radius <= 0.0)
+        return false;
+
+    auto& proxies = boundary_particles_scratch_;
+    proxies.resize(particles_.size());
+    for (std::size_t i = 0; i < particles_.size(); ++i) {
+        const auto& source = particles_[i];
+        if (!source.position.is_finite() || !source.velocity.is_finite() ||
+            !std::isfinite(source.mass) || source.mass <= 0.0)
+            return false;
+        auto& target = proxies[i];
+        target.position = source.position;
+        target.velocity = source.velocity;
+        target.mass = source.mass;
+        target.radius = boundary_radius;
+        target.is_static = false;
+        target.accumulated_force = {};
+    }
+
+    if (!boundary_collision_pipeline_.solve_against_rigid_bodies(
+            proxies, rigid_bodies, boundary_contacts_, restitution, friction)) {
+        boundary_contacts_.clear();
+        return false;
+    }
+
+    // Only commit boundary response after the complete mixed-contact solve succeeds.
+    for (std::size_t i = 0; i < particles_.size(); ++i) {
+        particles_[i].position = proxies[i].position;
+        particles_[i].velocity = proxies[i].velocity;
+    }
+    return true;
+}
+
 
 } // namespace piz
