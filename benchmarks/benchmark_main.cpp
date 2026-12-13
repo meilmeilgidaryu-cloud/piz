@@ -188,8 +188,10 @@ int main() {
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
-    // This scene contains actual overlapping AABBs and exercises narrowphase plus impulse solving.
-    benchmark_dense_collision_pipeline(100U);
+    // Measure increasing dense workloads with real contacts, not merely
+    // broadphase false positives. Contact counts are checked against geometry.
+    for (const std::size_t count : {100U, 400U, 900U})
+        benchmark_dense_collision_pipeline(count);
     // Sweep cell sizes on identical 1,000-proxy geometry to quantify the
     // candidate-count versus grid-entry/sort-cost trade-off.
     for (const double cell_size : {0.10, 0.20, 0.40, 0.80, 2.00})
