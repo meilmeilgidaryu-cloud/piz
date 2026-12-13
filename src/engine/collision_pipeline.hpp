@@ -119,9 +119,17 @@ public:
                 [](const auto& entry, std::uint32_t value) { return entry.first < value; });
             return it != by_id.end() && it->first == id ? it->second : nullptr;
         };
-        for (const auto& contact : contacts) {
-            if (contact.body_a >= contact.body_b ||
-                find_body(contact.body_a) == nullptr || find_body(contact.body_b) == nullptr ||
+        struct ContactSolveState {
+            RigidBody2D* body_a{nullptr};
+            RigidBody2D* body_b{nullptr};
+            std::array<ContactImpulseState2D, 2> impulses{};
+        };
+        std::vector<ContactSolveState> solve_states(contacts.size());
+        for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
+            const auto& contact = contacts[contact_index];
+            auto* body_a = find_body(contact.body_a);
+            auto* body_b = find_body(contact.body_b);
+            if (contact.body_a >= contact.body_b || body_a == nullptr || body_b == nullptr ||
                 !contact.manifold.normal.is_finite() ||
                 !contact.manifold.point.is_finite() ||
                 !std::isfinite(contact.manifold.penetration) ||
@@ -136,9 +144,10 @@ public:
                 if (!contact.manifold.contact_points[point_index].is_finite())
                     return false;
             }
+            solve_states[contact_index].body_a = body_a;
+            solve_states[contact_index].body_b = body_b;
         }
 
-        std::vector<std::array<ContactImpulseState2D, 2>> impulse_states(contacts.size());
         for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
             const auto& contact = contacts[contact_index];
             const std::size_t point_count = contact.manifold.point_count == 0
@@ -148,8 +157,10 @@ public:
                 if (contact.manifold.point_count != 0)
                     point_contact.point = contact.manifold.contact_points[point_index];
                 if (!initialize_contact_impulse_state(
-                        *find_body(contact.body_a), *find_body(contact.body_b),
-                        point_contact, restitution, impulse_states[contact_index][point_index]))
+                        *solve_states[contact_index].body_a,
+                        *solve_states[contact_index].body_b,
+                        point_contact, restitution,
+                        solve_states[contact_index].impulses[point_index]))
                     return false;
             }
         }
@@ -164,17 +175,19 @@ public:
                     if (contact.manifold.point_count != 0)
                         point_contact.point = contact.manifold.contact_points[point_index];
                     if (!solve_accumulated_contact_impulse(
-                            *find_body(contact.body_a), *find_body(contact.body_b),
+                            *solve_states[contact_index].body_a,
+                            *solve_states[contact_index].body_b,
                             point_contact, friction,
-                            impulse_states[contact_index][point_index]))
+                            solve_states[contact_index].impulses[point_index]))
                         return false;
                 }
             }
         }
-        for (const auto& contact : contacts) {
+        for (std::size_t contact_index = 0; contact_index < contacts.size(); ++contact_index) {
             if (!correct_collision_positions(
-                    *find_body(contact.body_a), *find_body(contact.body_b),
-                    contact.manifold, correction_percent, penetration_slop))
+                    *solve_states[contact_index].body_a,
+                    *solve_states[contact_index].body_b,
+                    contacts[contact_index].manifold, correction_percent, penetration_slop))
                 return false;
         }
         return true;
