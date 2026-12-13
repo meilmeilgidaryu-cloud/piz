@@ -3,6 +3,7 @@
 #include "engine/collision_pipeline.hpp"
 #include "engine/particle.hpp"
 #include "engine/particle_collision.hpp"
+#include "engine/sph_fluid.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -38,6 +39,11 @@ public:
     [[nodiscard]] bool last_particle_collision_step_succeeded() const noexcept {
         return last_particle_collision_step_succeeded_;
     }
+    [[nodiscard]] SphFluid2D& sph_fluid() noexcept { return sph_fluid_; }
+    [[nodiscard]] const SphFluid2D& sph_fluid() const noexcept { return sph_fluid_; }
+    [[nodiscard]] bool last_fluid_step_succeeded() const noexcept {
+        return last_fluid_step_succeeded_;
+    }
     [[nodiscard]] const std::vector<RigidBody2D>& rigid_bodies() const noexcept {
         return rigid_bodies_;
     }
@@ -63,6 +69,7 @@ private:
     SimulationSettings settings_;
     std::vector<Particle> particles_;
     ParticleCollisionPipeline2D particle_collision_pipeline_;
+    SphFluid2D sph_fluid_;
     std::vector<ParticleContact2D> particle_collision_contacts_;
     std::vector<ParticleRigidContact2D> particle_rigid_collision_contacts_;
     std::vector<RigidBody2D> rigid_bodies_;
@@ -75,6 +82,7 @@ private:
     std::vector<CollisionBody2D> collision_bodies_scratch_;
     bool last_collision_step_succeeded_{true};
     bool last_particle_collision_step_succeeded_{true};
+    bool last_fluid_step_succeeded_{true};
     double accumulator_{0.0};
     double simulated_time_{0.0};
     double dropped_time_seconds_{0.0};

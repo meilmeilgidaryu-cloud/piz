@@ -59,6 +59,8 @@ RigidBody2D& Simulation::add_rigid_body(const RigidBody2D& body,
 
 void Simulation::clear() noexcept {
     particles_.clear();
+    sph_fluid_.clear();
+    last_fluid_step_succeeded_ = true;
     particle_collision_contacts_.clear();
     particle_rigid_collision_contacts_.clear();
     last_particle_collision_step_succeeded_ = true;
@@ -104,6 +106,10 @@ void Simulation::step() {
         particle_collision_pipeline_.solve(
             particles_, particle_collision_contacts_,
             settings_.restitution, settings_.friction);
+
+    // Fluid particles advance on the same fixed-step clock, but remain a
+    // separately validated CPU solver until rigid-boundary coupling is added.
+    last_fluid_step_succeeded_ = sph_fluid_.step(settings_.fixed_time_step);
 
     auto& previous_bounds = previous_bounds_scratch_;
     auto& previous_angles = previous_angles_scratch_;

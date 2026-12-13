@@ -1,4 +1,5 @@
 #include "engine/simulation.hpp"
+#include "engine/sph_fluid.hpp"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -28,6 +29,7 @@ constexpr int kVelocityXEdit = 1007;
 constexpr int kVelocityYEdit = 1008;
 constexpr int kApplyPropertiesButton = 1009;
 constexpr int kStaticToggleButton = 1010;
+constexpr int kAddFluidButton = 1011;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -41,6 +43,7 @@ HWND g_velocity_x_edit = nullptr;
 HWND g_velocity_y_edit = nullptr;
 HWND g_apply_properties_button = nullptr;
 HWND g_static_toggle_button = nullptr;
+HWND g_add_fluid_button = nullptr;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
 UINT g_dpi = 96;
@@ -110,6 +113,21 @@ void add_particles(std::size_t count) {
     }
 }
 
+void add_sph_fluid_cluster() {
+    const std::size_t base = g_simulation.sph_fluid().particles().size();
+    constexpr std::size_t columns = 10;
+    for (std::size_t i = 0; i < 100; ++i) {
+        piz::SphFluidParticle2D particle;
+        particle.position = {
+            4.8 + static_cast<double>((base + i) % columns) * 0.30,
+            6.5 + static_cast<double>((base + i) / columns) * 0.30};
+        particle.velocity = {
+            (static_cast<double>((base + i) % 3) - 1.0) * 0.025, 0.0};
+        particle.mass = 0.05;
+        g_simulation.sph_fluid().add_particle(particle);
+    }
+}
+
 void set_button_font(HWND control) {
     if (control)
         SendMessageW(control, WM_SETFONT,
@@ -148,12 +166,21 @@ void layout_controls(HWND window) {
     const int available_width = panel_width() - ui_scale(48);
     const int button_width = available_width < ui_scale(kButtonWidth) ? available_width : ui_scale(kButtonWidth);
     const int width = button_width > ui_scale(120) ? button_width : ui_scale(120);
-    for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button}) {
+    for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button}) {
         if (control) {
             MoveWindow(control, x, y, width, ui_scale(kButtonHeight), TRUE);
             y += ui_scale(kButtonHeight + kButtonGap);
         }
     }
+    const int action_gap = ui_scale(8);
+    const int action_width = std::max(ui_scale(64), (width - action_gap) / 2);
+    if (g_add_body_button)
+        MoveWindow(g_add_body_button, x, y, action_width,
+                   ui_scale(kButtonHeight), TRUE);
+    if (g_add_fluid_button)
+        MoveWindow(g_add_fluid_button, x + action_width + action_gap, y,
+                   std::max(ui_scale(64), width - action_width - action_gap),
+                   ui_scale(kButtonHeight), TRUE);
     const int field_y = ui_scale(670);
     const int field_width = ui_scale(60);
     const int field_height = ui_scale(25);
@@ -279,7 +306,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, 82, 23, L"PHYSICS WORKBENCH", RGB(232, 239, 248), 16, true);
     const int header_status_x = area.right - 230 > 360 ? area.right - 230 : 360;
     draw_text(dc, header_status_x, 25,
-              L"CPU REFERENCE  |  120 Hz", RGB(145, 164, 188), 12, true);
+              L"CPU REFERENCE  |  120 Hz  |  SPH", RGB(145, 164, 188), 11, true);
 
     fill_rect(dc, RECT{0, ui_scale(68), panel_width(), area.bottom}, RGB(25, 33, 47));
     draw_text(dc, 24, 88, L"SIMULATION", RGB(128, 157, 190), 12, true);
@@ -298,9 +325,16 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     const COLORREF status_color = !collision_ok ? RGB(255, 105, 115) :
         (g_running ? RGB(95, 220, 160) : RGB(255, 195, 95));
     draw_text(dc, 24, 468, status_text, status_color, 13, true);
-    draw_text(dc, 112, 450, L"PARTICLES", RGB(128, 157, 190), 11);
-    draw_text(dc, 112, 468, std::to_wstring(g_simulation.particles().size()),
-              RGB(235, 241, 250), 15, true);
+    draw_text(dc, 112, 450, L"PARTICLES / SPH", RGB(128, 157, 190), 10, true);
+    draw_text(dc, 112, 468,
+              std::to_wstring(g_simulation.particles().size()) + L" / " +
+              std::to_wstring(g_simulation.sph_fluid().particles().size()),
+              RGB(235, 241, 250), 12, true);
+    draw_text(dc, 112, 488, L"SPH STATUS", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 112, 503,
+              g_simulation.last_fluid_step_succeeded() ? L"READY" : L"FLUID ERROR",
+              g_simulation.last_fluid_step_succeeded() ? RGB(95, 220, 160) : RGB(255, 105, 115),
+              9, true);
     draw_text(dc, 24, 500, L"SIMULATED TIME", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 518, std::to_wstring(g_simulation.simulated_time()) + L" s",
               RGB(235, 241, 250), 14, true);
@@ -364,6 +398,24 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     const int saved = SaveDC(dc);
     IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
                       viewport.right - 1, viewport.bottom - 1);
+    // SPH fluid is drawn as a distinct teal particle layer.
+    HBRUSH fluid_brush = CreateSolidBrush(RGB(53, 153, 145));
+    HGDIOBJ old_fluid_brush = SelectObject(dc, fluid_brush);
+    HPEN fluid_pen = CreatePen(PS_SOLID, 1, RGB(143, 235, 213));
+    HGDIOBJ old_fluid_pen = SelectObject(dc, fluid_pen);
+    const int fluid_radius = static_cast<int>(
+        std::lround(std::clamp(0.10 * scale, 3.0, 14.0)));
+    for (const auto& particle : g_simulation.sph_fluid().particles()) {
+        const int x = center_x + static_cast<int>(particle.position.x * scale);
+        const int y = center_y - static_cast<int>(particle.position.y * scale);
+        Ellipse(dc, x - fluid_radius, y - fluid_radius,
+                x + fluid_radius, y + fluid_radius);
+    }
+    SelectObject(dc, old_fluid_pen);
+    SelectObject(dc, old_fluid_brush);
+    DeleteObject(fluid_pen);
+    DeleteObject(fluid_brush);
+
     HBRUSH particle_brush = CreateSolidBrush(RGB(70, 174, 255));
     HBRUSH old_brush = static_cast<HBRUSH>(SelectObject(dc, particle_brush));
     HPEN particle_pen = CreatePen(PS_SOLID, 1, RGB(155, 215, 255));
@@ -506,6 +558,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g_add_body_button = CreateWindowExW(0, L"BUTTON", L"Add rigid body",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
             window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAddBodyButton)), nullptr, nullptr);
+        g_add_fluid_button = CreateWindowExW(0, L"BUTTON", L"Add SPH",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAddFluidButton)), nullptr, nullptr);
         g_mass_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMassEdit)), nullptr, nullptr);
         g_velocity_x_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
@@ -516,7 +571,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kApplyPropertiesButton)), nullptr, nullptr);
         g_static_toggle_button = CreateWindowExW(0, L"BUTTON", L"Make static", WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStaticToggleButton)), nullptr, nullptr);
-        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button, g_add_body_button,
+        for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button,
+                             g_add_body_button, g_add_fluid_button,
                              g_apply_properties_button, g_static_toggle_button})
             set_button_font(control);
         for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit})
@@ -566,6 +622,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case kAddBodyButton:
             add_rigid_body();
+            break;
+        case kAddFluidButton:
+            add_sph_fluid_cluster();
             break;
         case kApplyPropertiesButton: {
             if (g_selected_body < 0 ||

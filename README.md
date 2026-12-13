@@ -19,7 +19,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 - GitHub-hosted Windows x64 Actions build and artifacts
 
 ## Workbench controls
-- Play/Pause, single simulation step, reset, add particles and add rigid body
+- Play/Pause, single simulation step, reset, add particles, add rigid body and add a 100-particle SPH fluid cluster
 - Left-click a rigid body to select it; selected body is outlined
 - Mouse wheel zooms around the cursor; middle mouse drag pans the scene
 - `S` toggles static/dynamic on the selected body
@@ -33,7 +33,7 @@ CCD now advances translational motion through a globally time-ordered impact loo
 
 Particle disks collide with other particles and oriented rigid bodies through the uniform-grid broadphase. Circle-circle and circle-OBB contacts use restitution, Coulomb friction and mass-weighted positional correction; off-centre circle-OBB impulses also transfer angular response to dynamic rigid bodies. Particle collision paths are currently discrete (no particle CCD).
 
-A separate 2D SPH module computes particle density with a poly6 kernel, non-negative equation-of-state pressure with a spiky gradient, and symmetric pairwise viscosity using uniform-grid neighbors. It is a CPU reference implementation with a fixed caller-supplied time step and no boundary coupling to the rigid-body solver yet.
+A separate 2D SPH module computes particle density with a poly6 kernel, non-negative equation-of-state pressure with a spiky gradient, and symmetric pairwise viscosity using uniform-grid neighbors. It advances on the same fixed-step clock as the main Simulation and is rendered as a distinct teal particle layer in the workbench. It remains a CPU reference implementation with no boundary coupling to the rigid-body solver yet.
 
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.

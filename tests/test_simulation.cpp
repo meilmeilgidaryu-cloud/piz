@@ -70,6 +70,23 @@ void test_simulation() {
         throw std::runtime_error(
             "Simulation must integrate particle-to-rigid contacts in its fixed step");
 
+    // The SPH solver participates in the same fixed-step clock and world reset.
+    piz::Simulation fluid_world;
+    piz::SphFluidParticle2D fluid_sample;
+    fluid_sample.position = {0.0, 3.0};
+    fluid_sample.mass = 0.05;
+    fluid_world.sph_fluid().add_particle(fluid_sample);
+    fluid_world.step();
+    if (!fluid_world.last_fluid_step_succeeded() ||
+        fluid_world.sph_fluid().particles().size() != 1 ||
+        !(fluid_world.sph_fluid().particles().front().position.y < 3.0))
+        throw std::runtime_error(
+            "Simulation must advance SPH particles on the fixed-step clock");
+    fluid_world.clear();
+    if (!fluid_world.sph_fluid().particles().empty() ||
+        !fluid_world.last_fluid_step_succeeded())
+        throw std::runtime_error("Simulation clear must reset the SPH subsystem");
+
     piz::Simulation bounded;
     bounded.advance(1.0);
     if (bounded.total_steps() != bounded.settings().max_substeps)
