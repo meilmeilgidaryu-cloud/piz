@@ -51,8 +51,10 @@ void benchmark_broadphase(std::size_t count, bool dense) {
               << elapsed << ',' << pairs.size() << '\n';
 }
 
-void benchmark_simulation(std::size_t count) {
-    piz::Simulation simulation;
+void benchmark_particles(std::size_t count) {
+    piz::SimulationSettings settings;
+    settings.gravity = {0.0, 0.0};
+    piz::Simulation simulation(settings);
     for (std::size_t i = 0; i < count; ++i) {
         piz::Particle particle;
         particle.position = {static_cast<double>(i % 100) * 2.0,
@@ -63,14 +65,39 @@ void benchmark_simulation(std::size_t count) {
     std::cout << "particle_step," << count << ',' << std::fixed
               << std::setprecision(4) << elapsed << ",0\n";
 }
+
+void benchmark_rigid_bodies(std::size_t count) {
+    // Zero gravity and separated bodies isolate broadphase/CCD/discrete
+    // pipeline overhead without introducing unstable falling-body scenarios.
+    piz::SimulationSettings settings;
+    settings.gravity = {0.0, 0.0};
+    piz::Simulation simulation(settings);
+    for (std::size_t i = 0; i < count; ++i) {
+        piz::RigidBody2D body;
+        body.position = {static_cast<double>(i % 100) * 1.25,
+                         static_cast<double>(i / 100) * 1.25 + 100.0};
+        simulation.add_rigid_body(body, {0.25, 0.25});
+    }
+    const double elapsed = measure_milliseconds([&] { simulation.step(); }, 7);
+    if (!simulation.last_collision_step_succeeded()) {
+        std::cerr << "Rigid-body benchmark simulation reported a collision failure.\n";
+        std::exit(3);
+    }
+    std::cout << "rigid_body_step," << count << ',' << std::fixed
+              << std::setprecision(4) << elapsed << ','
+              << simulation.collision_contacts().size() << '\n';
+}
 } // namespace
 
 int main() {
     std::cout << "benchmark,objects,median_ms,output_count\n";
     for (const std::size_t count : {100U, 1000U, 5000U}) {
         benchmark_broadphase(count, false);
-        benchmark_simulation(count);
+        benchmark_particles(count);
     }
+    benchmark_particles(10000);
+    for (const std::size_t count : {100U, 500U, 1000U})
+        benchmark_rigid_bodies(count);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_broadphase(count, true);
     return 0;
