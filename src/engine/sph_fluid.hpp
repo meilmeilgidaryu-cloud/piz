@@ -11,6 +11,7 @@ namespace piz {
 
 struct SphFluidSettings2D {
     double smoothing_length{0.5};
+    double boundary_particle_radius{0.1};
     double rest_density{0.1};
     double pressure_stiffness{1.0};
     double viscosity{0.02};

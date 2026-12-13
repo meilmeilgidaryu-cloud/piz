@@ -13,6 +13,8 @@ constexpr double kPi = 3.141592653589793238462643383279502884;
 [[nodiscard]] bool valid_settings(const SphFluidSettings2D& settings) noexcept {
     return std::isfinite(settings.smoothing_length) &&
            settings.smoothing_length > 0.0 &&
+           std::isfinite(settings.boundary_particle_radius) &&
+           settings.boundary_particle_radius > 0.0 &&
            std::isfinite(settings.rest_density) &&
            settings.rest_density > 0.0 &&
            std::isfinite(settings.pressure_stiffness) &&
@@ -230,7 +232,7 @@ bool SphFluid2D::resolve_rigid_boundaries(
         return false;
     if (particles_.empty() || rigid_bodies.empty()) return true;
 
-    const double boundary_radius = settings_.smoothing_length * 0.2;
+    const double boundary_radius = settings_.boundary_particle_radius;
     if (!std::isfinite(boundary_radius) || boundary_radius <= 0.0)
         return false;
 

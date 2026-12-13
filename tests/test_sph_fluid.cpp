@@ -264,6 +264,31 @@ void test_sph_fluid() {
     if (!invalid_settings_rejected)
         throw std::runtime_error("SPH solver must reject invalid smoothing length");
 
+    bool invalid_boundary_radius_rejected = false;
+    try {
+        auto invalid = pressure_settings;
+        invalid.boundary_particle_radius = 0.0;
+        piz::SphFluid2D invalid_fluid(invalid);
+    } catch (const std::invalid_argument&) {
+        invalid_boundary_radius_rejected = true;
+    }
+    if (!invalid_boundary_radius_rejected)
+        throw std::runtime_error("SPH solver must reject non-positive boundary radius");
+
+    auto reduced_boundary_settings = boundary_settings;
+    reduced_boundary_settings.boundary_particle_radius = 0.02;
+    piz::SphFluid2D reduced_boundary_fluid(reduced_boundary_settings);
+    piz::SphFluidParticle2D reduced_boundary_particle;
+    reduced_boundary_particle.position = {0.0, 0.55};
+    reduced_boundary_particle.velocity = {0.0, -1.0};
+    reduced_boundary_fluid.add_particle(reduced_boundary_particle);
+    if (!reduced_boundary_fluid.step(0.001) ||
+        !reduced_boundary_fluid.resolve_rigid_boundaries(
+            boundary_shapes, 0.0, 0.0) ||
+        !reduced_boundary_fluid.boundary_contacts().empty())
+        throw std::runtime_error(
+            "SPH boundary collision radius setting must control circle/OBB contact size");
+
     bool invalid_particle_rejected = false;
     try {
         piz::SphFluid2D invalid_fluid;

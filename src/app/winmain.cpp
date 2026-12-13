@@ -428,7 +428,9 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
         fluid_pens[i] = CreatePen(PS_SOLID, 1, RGB(188, 226, 221));
     }
     const int fluid_radius = static_cast<int>(
-        std::lround(std::clamp(0.10 * scale, 3.0, 14.0)));
+        std::lround(std::clamp(
+            g_simulation.sph_fluid().settings().boundary_particle_radius * scale,
+            3.0, 14.0)));
     for (const auto& particle : fluid_render_particles) {
         const int x = center_x + static_cast<int>(particle.position.x * scale);
         const int y = center_y - static_cast<int>(particle.position.y * scale);
