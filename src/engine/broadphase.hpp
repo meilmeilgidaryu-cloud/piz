@@ -12,6 +12,22 @@ namespace piz {
 struct BroadphaseProxy2D { std::uint32_t id{0}; Aabb2D bounds{}; };
 using BroadphasePair2D = std::pair<std::uint32_t, std::uint32_t>;
 
+struct BroadphaseCellEntry2D {
+    std::int64_t x{0};
+    std::int64_t y{0};
+    std::int64_t min_x{0};
+    std::int64_t min_y{0};
+    std::size_t proxy_index{0};
+};
+
+// Caller-owned storage keeps the broadphase reentrant while allowing hot
+// simulation paths to retain allocations across repeated collision events.
+struct BroadphaseWorkspace2D {
+    std::vector<std::uint32_t> ids;
+    std::vector<BroadphaseCellEntry2D> entries;
+    std::vector<std::size_t> overflow;
+};
+
 class UniformGridBroadphase2D {
 public:
     explicit UniformGridBroadphase2D(double cell_size = 2.0,
@@ -25,9 +41,17 @@ public:
     // candidate generation deterministic and portable on the CPU-only path.
     [[nodiscard]] bool compute_pairs(const std::vector<BroadphaseProxy2D>& proxies,
                                      std::vector<BroadphasePair2D>& pairs) const {
+        BroadphaseWorkspace2D workspace;
+        return compute_pairs(proxies, pairs, workspace);
+    }
+
+    [[nodiscard]] bool compute_pairs(const std::vector<BroadphaseProxy2D>& proxies,
+                                     std::vector<BroadphasePair2D>& pairs,
+                                     BroadphaseWorkspace2D& workspace) const {
         pairs.clear();
         if (!is_configured()) return false;
-        std::vector<std::uint32_t> ids;
+        auto& ids = workspace.ids;
+        ids.clear();
         ids.reserve(proxies.size());
         for (const auto& proxy : proxies) {
             if (!is_valid(proxy.bounds)) return false;
@@ -36,16 +60,11 @@ public:
         std::sort(ids.begin(), ids.end());
         if (std::adjacent_find(ids.begin(), ids.end()) != ids.end()) return false;
 
-        struct CellEntry {
-            std::int64_t x;
-            std::int64_t y;
-            std::int64_t min_x;
-            std::int64_t min_y;
-            std::size_t proxy_index;
-        };
-        std::vector<CellEntry> entries;
+        auto& entries = workspace.entries;
+        entries.clear();
         entries.reserve(proxies.size());
-        std::vector<std::size_t> overflow;
+        auto& overflow = workspace.overflow;
+        overflow.clear();
         constexpr auto low = std::numeric_limits<std::int64_t>::min() + 1;
         constexpr auto high = std::numeric_limits<std::int64_t>::max() - 1;
         for (std::size_t proxy_index = 0; proxy_index < proxies.size(); ++proxy_index) {

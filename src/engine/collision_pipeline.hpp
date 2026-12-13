@@ -72,7 +72,7 @@ public:
 
         auto& pairs = detect_pairs_scratch_;
         pairs.clear();
-        if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+        if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
         contacts.reserve(pairs.size());
         for (const auto& pair : pairs) {
             const auto* a = find_body(pair.first);
@@ -240,7 +240,7 @@ public:
         };
 
         std::vector<BroadphasePair2D> pairs;
-        if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+        if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
         struct Candidate {
             double time{1.0};
             Vector2 normal{};
@@ -358,7 +358,7 @@ public:
         };
 
         std::vector<BroadphasePair2D> pairs;
-        if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+        if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
         for (const auto& pair : pairs) {
             const std::size_t ia = index_of(pair.first);
             const std::size_t ib = index_of(pair.second);
@@ -482,7 +482,7 @@ public:
             }
 
             pairs.clear();
-            if (!broadphase_.compute_pairs(proxies, pairs)) return false;
+            if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
             bool found = false;
             double earliest_seconds = remaining;
             std::size_t hit_a = 0;
@@ -642,6 +642,7 @@ private:
     };
 
     UniformGridBroadphase2D broadphase_;
+    mutable BroadphaseWorkspace2D broadphase_workspace_scratch_;
     // Scratch buffers are retained across calls to avoid per-step heap churn.
     // A pipeline instance is intentionally single-threaded/non-reentrant.
     mutable std::vector<BroadphaseProxy2D> detect_proxies_scratch_;
