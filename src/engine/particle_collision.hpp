@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/broadphase.hpp"
+#include "engine/collision_pipeline.hpp"
 #include "engine/particle.hpp"
 
 #include <cstdint>
@@ -11,6 +12,14 @@ namespace piz {
 struct ParticleContact2D {
     std::uint32_t particle_a{0};
     std::uint32_t particle_b{0};
+    Vector2 point{};
+    Vector2 normal{};
+    double penetration{0.0};
+};
+
+struct ParticleRigidContact2D {
+    std::uint32_t particle_id{0};
+    std::uint32_t rigid_body_id{0};
     Vector2 point{};
     Vector2 normal{};
     double penetration{0.0};
@@ -29,6 +38,15 @@ public:
                              double correction_percent = 0.8,
                              double penetration_slop = 0.001) const;
 
+    [[nodiscard]] bool solve_against_rigid_bodies(
+        std::vector<Particle>& particles,
+        const std::vector<CollisionBody2D>& rigid_bodies,
+        std::vector<ParticleRigidContact2D>& contacts,
+        double restitution = 0.0,
+        double friction = 0.5,
+        double correction_percent = 0.8,
+        double penetration_slop = 0.001) const;
+
 private:
     UniformGridBroadphase2D broadphase_;
     // Retained storage avoids repeated allocations in the fixed-step particle path.
@@ -38,6 +56,8 @@ private:
     mutable std::vector<BroadphasePair2D> pairs_scratch_;
     mutable std::vector<Particle> no_contact_snapshot_;
     mutable bool no_contact_snapshot_valid_{false};
+    mutable std::vector<BroadphaseProxy2D> particle_rigid_proxies_scratch_;
+    mutable std::vector<BroadphasePair2D> particle_rigid_pairs_scratch_;
 };
 
 } // namespace piz

@@ -81,6 +81,72 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle pipeline must retain every overlap from the pre-solve configuration");
 
+
+    // A particle moving into a static oriented box must bounce without moving it.
+    piz::RigidBody2D static_floor;
+    static_floor.position = {0.0, 0.0};
+    static_floor.is_static = true;
+    const std::vector<piz::CollisionBody2D> floor_shape{
+        {1, {{-5.0, -0.5}, {5.0, 0.5}}, &static_floor, {5.0, 0.5}, 0.0}};
+    piz::Particle falling;
+    falling.position = {0.0, 0.8};
+    falling.velocity = {0.0, -2.0};
+    falling.radius = 0.5;
+    std::vector<piz::Particle> floor_particles{falling};
+    std::vector<piz::ParticleRigidContact2D> particle_rigid_contacts;
+    if (!pipeline.solve_against_rigid_bodies(
+            floor_particles, floor_shape, particle_rigid_contacts, 1.0, 0.0) ||
+        particle_rigid_contacts.size() != 1 ||
+        floor_particles[0].velocity.y < 1.99 ||
+        std::abs(static_floor.position.y) > 1e-12 ||
+        std::abs(static_floor.velocity.y) > 1e-12)
+        throw std::runtime_error(
+            "Particle must bounce elastically from a static rigid-body floor");
+
+    // A dynamic body receives the opposite normal impulse and conserves momentum.
+    piz::RigidBody2D dynamic_box;
+    dynamic_box.position = {0.0, 0.0};
+    dynamic_box.mass = 2.0;
+    dynamic_box.moment_of_inertia = 1.0;
+    std::vector<piz::CollisionBody2D> dynamic_shape{
+        {1, {{-0.5, -0.5}, {0.5, 0.5}}, &dynamic_box, {0.5, 0.5}, 0.0}};
+    piz::Particle incoming;
+    incoming.position = {0.0, 0.8};
+    incoming.velocity = {0.0, -1.0};
+    incoming.radius = 0.5;
+    std::vector<piz::Particle> incoming_particles{incoming};
+    const double momentum_before = incoming.mass * incoming.velocity.y +
+        dynamic_box.mass * dynamic_box.velocity.y;
+    if (!pipeline.solve_against_rigid_bodies(
+            incoming_particles, dynamic_shape, particle_rigid_contacts, 0.0, 0.0) ||
+        particle_rigid_contacts.size() != 1 ||
+        std::abs(incoming_particles[0].velocity.y - 1.0 / 3.0) > 1e-7 ||
+        std::abs(dynamic_box.velocity.y + 1.0 / 3.0) > 1e-7 ||
+        std::abs(incoming_particles[0].mass * incoming_particles[0].velocity.y +
+                 dynamic_box.mass * dynamic_box.velocity.y - momentum_before) > 1e-7)
+        throw std::runtime_error(
+            "Particle-to-rigid impulse must transfer momentum to a dynamic body");
+
+    // Rotated OBB contact uses its true local geometry rather than the enclosing AABB.
+    piz::RigidBody2D rotated_wall;
+    rotated_wall.is_static = true;
+    rotated_wall.angle_radians = 0.7853981633974483;
+    const piz::Vector2 rotated_center =
+        piz::Vector2{-0.7071067811865475, 0.7071067811865475};
+    piz::Particle rotated_incoming;
+    rotated_incoming.position = rotated_center;
+    rotated_incoming.velocity = {1.414213562373095, -1.414213562373095};
+    rotated_incoming.radius = 0.6;
+    std::vector<piz::Particle> rotated_particles{rotated_incoming};
+    const std::vector<piz::CollisionBody2D> rotated_wall_shape{
+        {1, {{-1.0, -1.0}, {1.0, 1.0}}, &rotated_wall, {0.5, 0.5}, rotated_wall.angle_radians}};
+    if (!pipeline.solve_against_rigid_bodies(
+            rotated_particles, rotated_wall_shape, particle_rigid_contacts, 1.0, 0.0) ||
+        particle_rigid_contacts.size() != 1 ||
+        (rotated_particles[0].velocity - rotated_incoming.velocity).length() < 1.0)
+        throw std::runtime_error(
+            "Particle collision must resolve against the actual rotated OBB surface");
+
     // Exact coincident centers use a deterministic fallback normal.
     std::vector<piz::Particle> coincident(2);
     coincident[0].radius = 0.5;

@@ -32,6 +32,9 @@ public:
     [[nodiscard]] const std::vector<ParticleContact2D>& particle_collision_contacts() const noexcept {
         return particle_collision_contacts_;
     }
+    [[nodiscard]] const std::vector<ParticleRigidContact2D>& particle_rigid_collision_contacts() const noexcept {
+        return particle_rigid_collision_contacts_;
+    }
     [[nodiscard]] bool last_particle_collision_step_succeeded() const noexcept {
         return last_particle_collision_step_succeeded_;
     }
@@ -61,6 +64,7 @@ private:
     std::vector<Particle> particles_;
     ParticleCollisionPipeline2D particle_collision_pipeline_;
     std::vector<ParticleContact2D> particle_collision_contacts_;
+    std::vector<ParticleRigidContact2D> particle_rigid_collision_contacts_;
     std::vector<RigidBody2D> rigid_bodies_;
     std::vector<Vector2> rigid_body_half_extents_;
     CollisionPipeline2D collision_pipeline_;

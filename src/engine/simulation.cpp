@@ -60,6 +60,7 @@ RigidBody2D& Simulation::add_rigid_body(const RigidBody2D& body,
 void Simulation::clear() noexcept {
     particles_.clear();
     particle_collision_contacts_.clear();
+    particle_rigid_collision_contacts_.clear();
     last_particle_collision_step_succeeded_ = true;
     rigid_bodies_.clear();
     rigid_body_half_extents_.clear();
@@ -93,6 +94,7 @@ void Simulation::step() {
     // Never expose contacts from an earlier frame if this step fails before detection.
     collision_contacts_.clear();
     particle_collision_contacts_.clear();
+    particle_rigid_collision_contacts_.clear();
     for (auto& particle : particles_) {
         if (!particle.is_static)
             particle.apply_force(settings_.gravity * particle.mass);
@@ -167,6 +169,14 @@ void Simulation::step() {
         last_collision_step_succeeded_ =
             collision_pipeline_.step(collision_bodies, collision_contacts_, 6,
                                      settings_.restitution, settings_.friction);
+    }
+
+    if (last_collision_step_succeeded_ &&
+        last_particle_collision_step_succeeded_) {
+        last_particle_collision_step_succeeded_ =
+            particle_collision_pipeline_.solve_against_rigid_bodies(
+                particles_, collision_bodies, particle_rigid_collision_contacts_,
+                settings_.restitution, settings_.friction);
     }
 
     last_collision_step_succeeded_ =

@@ -49,6 +49,27 @@ void test_simulation() {
         throw std::runtime_error(
             "Fixed-step Simulation must resolve and expose particle-particle contacts");
 
+    // Integrated particle-to-rigid floor contact uses the world restitution setting.
+    piz::SimulationSettings particle_rigid_settings;
+    particle_rigid_settings.gravity = {0.0, 0.0};
+    particle_rigid_settings.restitution = 1.0;
+    piz::Simulation particle_rigid_world(particle_rigid_settings);
+    piz::Particle falling_particle;
+    falling_particle.position = {0.0, 0.8};
+    falling_particle.velocity = {0.0, -1.0};
+    falling_particle.radius = 0.5;
+    particle_rigid_world.add_particle(falling_particle);
+    piz::RigidBody2D particle_floor;
+    particle_floor.position = {0.0, 0.0};
+    particle_floor.is_static = true;
+    particle_rigid_world.add_rigid_body(particle_floor, {5.0, 0.5});
+    particle_rigid_world.step();
+    if (!particle_rigid_world.last_collision_step_succeeded() ||
+        particle_rigid_world.particle_rigid_collision_contacts().size() != 1 ||
+        particle_rigid_world.particles()[0].velocity.y <= 0.0)
+        throw std::runtime_error(
+            "Simulation must integrate particle-to-rigid contacts in its fixed step");
+
     piz::Simulation bounded;
     bounded.advance(1.0);
     if (bounded.total_steps() != bounded.settings().max_substeps)
