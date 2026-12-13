@@ -77,11 +77,15 @@ void test_simulation() {
     fluid_sample.mass = 0.05;
     fluid_world.sph_fluid().add_particle(fluid_sample);
     fluid_world.step();
+    const double fluid_step_seconds = fluid_world.settings().fixed_time_step;
+    const double expected_fluid_y =
+        3.0 - 9.80665 * fluid_step_seconds * fluid_step_seconds;
     if (!fluid_world.last_fluid_step_succeeded() ||
         fluid_world.sph_fluid().particles().size() != 1 ||
-        !(fluid_world.sph_fluid().particles().front().position.y < 3.0))
+        std::abs(fluid_world.sph_fluid().particles().front().position.y -
+                 expected_fluid_y) > 1e-10)
         throw std::runtime_error(
-            "Simulation must advance SPH particles on the fixed-step clock");
+            "Simulation must advance SPH particles exactly once per fixed step");
     fluid_world.clear();
     if (!fluid_world.sph_fluid().particles().empty() ||
         !fluid_world.last_fluid_step_succeeded())

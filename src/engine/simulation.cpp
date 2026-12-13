@@ -107,10 +107,6 @@ void Simulation::step() {
             particles_, particle_collision_contacts_,
             settings_.restitution, settings_.friction);
 
-    // Fluid particles advance on the same fixed-step clock, but remain a
-    // separately validated CPU solver until rigid-boundary coupling is added.
-    last_fluid_step_succeeded_ = sph_fluid_.step(settings_.fixed_time_step);
-
     auto& previous_bounds = previous_bounds_scratch_;
     auto& previous_angles = previous_angles_scratch_;
     previous_bounds.clear();
