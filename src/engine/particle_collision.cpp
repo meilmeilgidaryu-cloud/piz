@@ -306,7 +306,7 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
     contacts.clear();
     const auto fail = [&contacts]() noexcept {
         contacts.clear();
-        return fail();
+        return false;
     };
     const std::size_t maximum_id =
         static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max());
