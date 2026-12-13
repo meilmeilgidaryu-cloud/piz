@@ -19,6 +19,8 @@ namespace {
 [[nodiscard]] bool same_state(const Particle& a, const Particle& b) noexcept {
     return a.position.x == b.position.x && a.position.y == b.position.y &&
            a.velocity.x == b.velocity.x && a.velocity.y == b.velocity.y &&
+           a.accumulated_force.x == b.accumulated_force.x &&
+           a.accumulated_force.y == b.accumulated_force.y &&
            a.mass == b.mass && a.radius == b.radius &&
            a.is_static == b.is_static;
 }
@@ -304,8 +306,9 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
     double correction_percent,
     double penetration_slop) const {
     contacts.clear();
-    const auto fail = [&contacts]() noexcept {
+    const auto fail = [this, &contacts]() noexcept {
         contacts.clear();
+        no_contact_particle_rigid_snapshot_valid_ = false;
         return false;
     };
     const std::size_t maximum_id =
@@ -321,7 +324,65 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
 
     // No mixed pairs can exist if either side is empty. Avoid building a
     // redundant grid over only rigid bodies or only particles each fixed step.
-    if (particles.empty() || rigid_bodies.empty()) return true;
+    if (particles.empty() || rigid_bodies.empty()) {
+        no_contact_particle_rigid_snapshot_valid_ = false;
+        return true;
+    }
+
+    // A contact-free unchanged scene cannot create a new circle/OBB overlap.
+    // Validate and compare the collision-relevant state in O(n) before
+    // rebuilding and sorting the broadphase grid on every fixed step.
+    bool unchanged = no_contact_particle_rigid_snapshot_valid_ &&
+        no_contact_particle_rigid_particles_snapshot_.size() == particles.size() &&
+        no_contact_particle_rigid_bodies_snapshot_.size() == rigid_bodies.size();
+    if (unchanged) {
+        for (std::size_t i = 0; i < particles.size(); ++i) {
+            const auto& particle = particles[i];
+            if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
+                !particle.accumulated_force.is_finite() ||
+                !std::isfinite(particle.mass) || particle.mass <= 0.0 ||
+                !std::isfinite(particle.radius) || particle.radius <= 0.0 ||
+                !std::isfinite(inverse_mass(particle))) return fail();
+            if (!same_state(particle, no_contact_particle_rigid_particles_snapshot_[i]))
+                unchanged = false;
+        }
+        for (std::size_t i = 0; i < rigid_bodies.size(); ++i) {
+            const auto& entry = rigid_bodies[i];
+            const auto& snapshot = no_contact_particle_rigid_bodies_snapshot_[i];
+            if (entry.body == nullptr || !entry.half_extents.is_finite() ||
+                entry.half_extents.x <= 0.0 || entry.half_extents.y <= 0.0 ||
+                !std::isfinite(entry.angle_radians) ||
+                !entry.body->position.is_finite() || !entry.body->velocity.is_finite() ||
+                !entry.body->accumulated_force.is_finite() ||
+                !std::isfinite(entry.body->angular_velocity) ||
+                !std::isfinite(entry.body->accumulated_torque) ||
+                (!entry.body->is_static &&
+                 (!std::isfinite(entry.body->mass) || entry.body->mass <= 0.0 ||
+                  !std::isfinite(entry.body->moment_of_inertia) ||
+                  entry.body->moment_of_inertia <= 0.0)) ||
+                !std::isfinite(rigid_inverse_mass(*entry.body)) ||
+                !std::isfinite(rigid_inverse_inertia(*entry.body)))
+                return fail();
+            if (entry.body != snapshot.body ||
+                entry.body->position.x != snapshot.position.x ||
+                entry.body->position.y != snapshot.position.y ||
+                entry.body->velocity.x != snapshot.velocity.x ||
+                entry.body->velocity.y != snapshot.velocity.y ||
+                entry.body->accumulated_force.x != snapshot.accumulated_force.x ||
+                entry.body->accumulated_force.y != snapshot.accumulated_force.y ||
+                entry.half_extents.x != snapshot.half_extents.x ||
+                entry.half_extents.y != snapshot.half_extents.y ||
+                entry.angle_radians != snapshot.angle_radians ||
+                entry.body->angular_velocity != snapshot.angular_velocity ||
+                entry.body->mass != snapshot.mass ||
+                entry.body->moment_of_inertia != snapshot.moment_of_inertia ||
+                entry.body->accumulated_torque != snapshot.accumulated_torque ||
+                entry.body->is_static != snapshot.is_static)
+                unchanged = false;
+        }
+        if (unchanged) return true;
+    }
+    no_contact_particle_rigid_snapshot_valid_ = false;
 
     auto& proxies = particle_rigid_proxies_scratch_;
     proxies.clear();
@@ -476,6 +537,21 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             !body.position.is_finite() || !body.velocity.is_finite() ||
             !std::isfinite(body.angular_velocity))
             return fail();
+    }
+    if (contacts.empty()) {
+        no_contact_particle_rigid_particles_snapshot_.assign(
+            particles.begin(), particles.end());
+        no_contact_particle_rigid_bodies_snapshot_.clear();
+        no_contact_particle_rigid_bodies_snapshot_.reserve(rigid_bodies.size());
+        for (const auto& entry : rigid_bodies) {
+            const auto& body = *entry.body;
+            no_contact_particle_rigid_bodies_snapshot_.push_back({
+                entry.body, body.position, body.velocity, body.accumulated_force,
+                entry.half_extents, entry.angle_radians, body.angular_velocity,
+                body.mass, body.moment_of_inertia, body.accumulated_torque,
+                body.is_static});
+        }
+        no_contact_particle_rigid_snapshot_valid_ = true;
     }
     return true;
 }

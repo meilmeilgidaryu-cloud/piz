@@ -25,6 +25,20 @@ struct ParticleRigidContact2D {
     double penetration{0.0};
 };
 
+struct ParticleRigidBodySnapshot2D {
+    const RigidBody2D* body{nullptr};
+    Vector2 position{};
+    Vector2 velocity{};
+    Vector2 accumulated_force{};
+    Vector2 half_extents{};
+    double angle_radians{0.0};
+    double angular_velocity{0.0};
+    double mass{1.0};
+    double moment_of_inertia{1.0};
+    double accumulated_torque{0.0};
+    bool is_static{false};
+};
+
 class ParticleCollisionPipeline2D {
 public:
     explicit ParticleCollisionPipeline2D(double cell_size = 1.0,
@@ -58,6 +72,9 @@ private:
     mutable bool no_contact_snapshot_valid_{false};
     mutable std::vector<BroadphaseProxy2D> particle_rigid_proxies_scratch_;
     mutable std::vector<BroadphasePair2D> particle_rigid_pairs_scratch_;
+    mutable std::vector<Particle> no_contact_particle_rigid_particles_snapshot_;
+    mutable std::vector<ParticleRigidBodySnapshot2D> no_contact_particle_rigid_bodies_snapshot_;
+    mutable bool no_contact_particle_rigid_snapshot_valid_{false};
 };
 
 } // namespace piz

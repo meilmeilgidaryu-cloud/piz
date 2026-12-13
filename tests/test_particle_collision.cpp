@@ -246,6 +246,20 @@ void test_particle_collision() {
         !particle_rigid_contacts.empty())
         throw std::runtime_error(
             "Rigid-rigid broadphase candidates must be ignored when particles exist");
+    // A second identical contact-free call must be safely reusable. Changing
+    // only the particle transform must invalidate the cache and discover both
+    // actual particle-to-OBB contacts, not only the rigid-rigid candidate.
+    if (!pipeline.solve_against_rigid_bodies(
+            far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        !particle_rigid_contacts.empty())
+        throw std::runtime_error("Unchanged contact-free mixed scene must remain contact-free");
+    far_particles[0].position = {0.0, 0.8};
+    far_particles[0].radius = 0.5;
+    if (!pipeline.solve_against_rigid_bodies(
+            far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        particle_rigid_contacts.size() != 2)
+        throw std::runtime_error(
+            "Particle transform changes must invalidate the mixed no-contact cache");
 
     // Exact coincident centers use a deterministic fallback normal.
     std::vector<piz::Particle> coincident(2);

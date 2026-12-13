@@ -178,6 +178,50 @@ void benchmark_dense_particle_collisions(std::size_t count) {
               << measured_contacts << ',' << actual_overlaps << '\n';
 }
 
+void benchmark_sparse_particle_rigid_collisions(std::size_t count) {
+    constexpr double spacing = 1.0;
+    constexpr double radius = 0.10;
+    std::vector<piz::Particle> particles(count);
+    std::vector<piz::Vector2> initial_positions;
+    initial_positions.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        particles[i].position = {
+            5.0 + static_cast<double>(i % 100) * spacing,
+            5.0 + static_cast<double>(i / 100) * spacing};
+        particles[i].radius = radius;
+        initial_positions.push_back(particles[i].position);
+    }
+
+    piz::RigidBody2D static_box;
+    static_box.is_static = true;
+    const piz::Vector2 half{1.0, 1.0};
+    const piz::Aabb2D bounds{static_box.position - half, static_box.position + half};
+    const std::vector<piz::CollisionBody2D> shapes{
+        {1, bounds, &static_box, half, 0.0}};
+
+    piz::ParticleCollisionPipeline2D pipeline(1.0);
+    std::vector<piz::ParticleRigidContact2D> contacts;
+    std::size_t measured_contacts = 0;
+    const double elapsed = measure_milliseconds([&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            particles[i].position = initial_positions[i];
+            particles[i].velocity = {};
+            particles[i].radius = radius;
+        }
+        if (!pipeline.solve_against_rigid_bodies(particles, shapes, contacts)) {
+            std::cerr << "Sparse particle-rigid benchmark rejected input.\\n";
+            std::exit(11);
+        }
+        measured_contacts = contacts.size();
+    }, 31);
+    if (!contacts.empty() || measured_contacts != 0) {
+        std::cerr << "Sparse particle-rigid benchmark unexpectedly detected contacts.\\n";
+        std::exit(12);
+    }
+    std::cout << "particle_rigid_sparse_step," << count << ",0.00,"
+              << std::fixed << std::setprecision(4) << elapsed << ",0,0\\n";
+}
+
 void benchmark_dense_particle_rigid_collisions(std::size_t count) {
     constexpr double radius = 0.30;
     constexpr double particle_y = 0.75;
@@ -366,6 +410,9 @@ int main() {
     // Mixed circle/OBB contacts exercise the particle-to-rigid impulse path.
     for (const std::size_t count : {100U, 400U, 900U})
         benchmark_dense_particle_rigid_collisions(count);
+    // Contact-free mixed scenes measure the retained O(n) no-contact snapshot path.
+    for (const std::size_t count : {100U, 1000U, 5000U})
+        benchmark_sparse_particle_rigid_collisions(count);
     // Sweep cell sizes on identical 1,000-proxy geometry to quantify the
     // candidate-count versus grid-entry/sort-cost trade-off.
     for (const double cell_size : {0.10, 0.20, 0.40, 0.80, 2.00})
