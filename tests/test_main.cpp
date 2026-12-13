@@ -4,6 +4,7 @@
 void test_vector2();
 void test_particle_collision();
 void test_sph_fluid();
+void test_wave_field();
 void test_simulation();
 void test_rigid_body();
 void test_collision();
@@ -16,6 +17,7 @@ int main() {
         test_vector2();
         test_particle_collision();
         test_sph_fluid();
+        test_wave_field();
         test_simulation();
         test_rigid_body();
         test_collision();

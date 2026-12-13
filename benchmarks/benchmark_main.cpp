@@ -3,6 +3,7 @@
 #include "engine/particle_collision.hpp"
 #include "engine/simulation.hpp"
 #include "engine/sph_fluid.hpp"
+#include "engine/wave_field.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -397,6 +398,35 @@ void benchmark_sph_rigid_boundaries(std::size_t count) {
               << measured_contacts << ',' << count << '\n';
 }
 
+void benchmark_wave_field(std::size_t width, std::size_t height) {
+    piz::WaveFieldSettings2D settings;
+    settings.width = width;
+    settings.height = height;
+    settings.cell_spacing = 0.1;
+    settings.wave_speed = 1.0;
+    settings.damping = 0.05;
+    piz::WaveField2D wave(settings);
+    if (!wave.add_impulse(width / 2, height / 2, 1.0)) {
+        std::cerr << "Wave benchmark impulse was rejected.\\n";
+        std::exit(15);
+    }
+
+    const double elapsed = measure_milliseconds([&] {
+        if (!wave.step(0.005)) {
+            std::cerr << "Wave benchmark step was rejected.\\n";
+            std::exit(16);
+        }
+    }, 31);
+
+    const std::size_t interior_nodes = (width - 2) * (height - 2);
+    const std::size_t active_nodes = static_cast<std::size_t>(
+        std::count_if(wave.displacements().begin(), wave.displacements().end(),
+                      [](double value) { return std::abs(value) > 1e-12; }));
+    std::cout << "wave_step," << wave.node_count() << ",0.10,"
+              << std::fixed << std::setprecision(4) << elapsed << ','
+              << interior_nodes << ',' << active_nodes << '\\n';
+}
+
 void benchmark_dense_collision_pipeline(std::size_t count) {
     const std::size_t side = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<double>(count))));
@@ -466,6 +496,10 @@ int main() {
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
+    // Damped 2D wave grids scale by node count on the scalar CPU reference.
+    benchmark_wave_field(64U, 48U);
+    benchmark_wave_field(128U, 96U);
+    benchmark_wave_field(256U, 192U);
     // SPH density/pressure/viscosity workloads share the same compact grid.
     for (const std::size_t count : {100U, 400U, 900U})
         benchmark_sph(count);

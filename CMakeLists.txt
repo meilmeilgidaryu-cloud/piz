@@ -12,6 +12,7 @@ add_library(piz_engine
     src/engine/particle.cpp
     src/engine/particle_collision.cpp
     src/engine/sph_fluid.cpp
+    src/engine/wave_field.cpp
     src/engine/rigid_body.cpp
     src/engine/simulation.cpp
 )
@@ -43,6 +44,7 @@ if(PIZ_BUILD_TESTS)
         tests/test_vector2.cpp
         tests/test_particle_collision.cpp
         tests/test_sph_fluid.cpp
+        tests/test_wave_field.cpp
         tests/test_simulation.cpp
         tests/test_rigid_body.cpp
         tests/test_collision.cpp
