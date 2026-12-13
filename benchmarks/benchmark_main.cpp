@@ -42,7 +42,7 @@ std::size_t count_actual_overlaps(const std::vector<piz::BroadphaseProxy2D>& pro
     return count;
 }
 
-void benchmark_broadphase(std::size_t count, bool dense) {
+void benchmark_broadphase(std::size_t count, bool dense, double cell_size) {
     std::vector<piz::BroadphaseProxy2D> proxies;
     proxies.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -66,7 +66,7 @@ void benchmark_broadphase(std::size_t count, bool dense) {
         proxies.push_back({static_cast<std::uint32_t>(i + 1),
                            {{x - half, y - half}, {x + half, y + half}}});
     }
-    piz::UniformGridBroadphase2D broadphase(2.0);
+    piz::UniformGridBroadphase2D broadphase(cell_size);
     std::vector<piz::BroadphasePair2D> pairs;
     const double elapsed = measure_milliseconds([&] {
         if (!broadphase.compute_pairs(proxies, pairs)) {
@@ -76,8 +76,9 @@ void benchmark_broadphase(std::size_t count, bool dense) {
     }, 7);
     const auto actual_overlaps = count_actual_overlaps(proxies);
     std::cout << (dense ? "uniform_grid_same_cell," : "uniform_grid_sparse,")
-              << count << ',' << std::fixed << std::setprecision(4)
-              << elapsed << ',' << pairs.size() << ',' << actual_overlaps << '\n';
+              << count << ',' << std::fixed << std::setprecision(2) << cell_size << ','
+              << std::setprecision(4) << elapsed << ',' << pairs.size() << ','
+              << actual_overlaps << '\n';
 }
 
 void benchmark_particles(std::size_t count) {
@@ -91,7 +92,7 @@ void benchmark_particles(std::size_t count) {
         simulation.add_particle(particle);
     }
     const double elapsed = measure_milliseconds([&] { simulation.step(); }, 101);
-    std::cout << "particle_step," << count << ',' << std::fixed
+    std::cout << "particle_step," << count << ",0.00," << std::fixed
               << std::setprecision(4) << elapsed << ",0,0\n";
 }
 
@@ -110,7 +111,7 @@ void benchmark_rigid_bodies(std::size_t count) {
         std::cerr << "Rigid-body benchmark simulation reported a collision failure.\n";
         std::exit(3);
     }
-    std::cout << "rigid_body_step," << count << ',' << std::fixed
+    std::cout << "rigid_body_step," << count << ",0.00," << std::fixed
               << std::setprecision(4) << elapsed << ','
               << simulation.collision_contacts().size() << ','
               << simulation.collision_contacts().size() << '\n';
@@ -118,15 +119,17 @@ void benchmark_rigid_bodies(std::size_t count) {
 } // namespace
 
 int main() {
-    std::cout << "benchmark,objects,median_ms,candidate_pairs,actual_overlaps\n";
+    std::cout << "benchmark,objects,cell_size,median_ms,candidate_pairs,actual_overlaps\n";
     for (const std::size_t count : {100U, 1000U, 5000U}) {
-        benchmark_broadphase(count, false);
+        benchmark_broadphase(count, false, 2.0);
         benchmark_particles(count);
     }
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
-    for (const std::size_t count : {100U, 500U, 1000U})
-        benchmark_broadphase(count, true);
+    // Sweep cell sizes on identical 1,000-proxy geometry to quantify the
+    // candidate-count versus grid-entry/sort-cost trade-off.
+    for (const double cell_size : {0.10, 0.20, 0.40, 0.80, 2.00})
+        benchmark_broadphase(1000U, true, cell_size);
     return 0;
 }
