@@ -200,6 +200,25 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle collision must resolve against the actual rotated OBB surface");
 
+    // A circle centered inside an OBB is expelled through its nearest face
+    // using a deterministic fallback normal and finite positional correction.
+    piz::RigidBody2D containing_box;
+    containing_box.is_static = true;
+    const std::vector<piz::CollisionBody2D> containing_shape{
+        {1, {{-1.0, -1.0}, {1.0, 1.0}}, &containing_box, {1.0, 1.0}, 0.0}};
+    piz::Particle enclosed_particle;
+    enclosed_particle.position = {0.0, 0.0};
+    enclosed_particle.radius = 0.25;
+    std::vector<piz::Particle> enclosed_particles{enclosed_particle};
+    if (!pipeline.solve_against_rigid_bodies(
+            enclosed_particles, containing_shape, particle_rigid_contacts) ||
+        particle_rigid_contacts.size() != 1 ||
+        particle_rigid_contacts.front().normal.x >= -0.99 ||
+        !(enclosed_particles[0].position.x > 0.8) ||
+        !enclosed_particles[0].position.is_finite())
+        throw std::runtime_error(
+            "A particle inside an OBB must be deterministically expelled through the nearest face");
+
     // Rigid-rigid broadphase pairs are not particle-rigid contacts and must
     // be ignored, including when the particle array is empty.
     piz::RigidBody2D overlap_a;
