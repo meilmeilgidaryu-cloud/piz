@@ -137,19 +137,43 @@ void add_sph_fluid_cluster() {
     }
 }
 
-bool add_wave_impulse() {
+bool ensure_wave_field() {
     auto& wave = g_simulation.wave_field();
-    if (!wave.is_configured()) {
-        piz::WaveFieldSettings2D settings;
-        settings.width = 65;
-        settings.height = 49;
-        settings.cell_spacing = 0.10;
-        settings.wave_speed = 1.0;
-        settings.damping = 0.08;
-        if (!wave.configure(settings)) return false;
-    }
+    if (wave.is_configured()) return true;
+    piz::WaveFieldSettings2D settings;
+    settings.width = 65;
+    settings.height = 49;
+    settings.cell_spacing = 0.10;
+    settings.wave_speed = 1.0;
+    settings.damping = 0.08;
+    return wave.configure(settings);
+}
+
+bool add_wave_impulse() {
+    if (!ensure_wave_field()) return false;
+    auto& wave = g_simulation.wave_field();
     const auto& settings = wave.settings();
     return wave.add_impulse(settings.width / 2, settings.height / 2, 1.0);
+}
+
+bool add_wave_impulse_at_world(const piz::Vector2& world_position) {
+    if (!world_position.is_finite() || !ensure_wave_field()) return false;
+    auto& wave = g_simulation.wave_field();
+    const auto& settings = wave.settings();
+    const double half_width =
+        0.5 * static_cast<double>(settings.width - 1) * settings.cell_spacing;
+    const double top_y = 2.5 +
+        0.5 * static_cast<double>(settings.height - 1) * settings.cell_spacing;
+    const double grid_x = (world_position.x + half_width) / settings.cell_spacing;
+    const double grid_y = (top_y - world_position.y) / settings.cell_spacing;
+    if (!std::isfinite(grid_x) || !std::isfinite(grid_y) ||
+        grid_x < 1.0 || grid_y < 1.0 ||
+        grid_x > static_cast<double>(settings.width - 2) ||
+        grid_y > static_cast<double>(settings.height - 2))
+        return false;
+    const auto x = static_cast<std::size_t>(std::llround(grid_x));
+    const auto y = static_cast<std::size_t>(std::llround(grid_y));
+    return wave.add_impulse(x, y, 1.0);
 }
 
 bool toggle_wave_boundary_mode() {
@@ -484,7 +508,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     FrameRect(dc, &viewport, border);
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
-              L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN  P: PULSE  B: EDGE",
+              L"SIM VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN  P: PULSE  B: EDGE  SHIFT-CLICK: SOURCE",
               RGB(155, 178, 207), 10, true);
 
     double origin_x = 0.0, origin_y = 0.0;
@@ -979,6 +1003,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             click_y < viewport.top + 42 || click_y >= viewport.bottom)
             return 0;
         const auto world = screen_to_world(viewport, click_x, click_y);
+        if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+            (void)add_wave_impulse_at_world(world);
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         const double wx = world.x;
         const double wy = world.y;
         g_selected_body = -1;
