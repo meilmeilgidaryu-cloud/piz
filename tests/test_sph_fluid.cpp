@@ -93,6 +93,51 @@ void test_sph_fluid() {
         (gravity_fluid.particles()[0].position - before_invalid_delta).length() > 0.0)
         throw std::runtime_error("SPH solver must reject invalid timesteps without modifying state");
 
+    // Coincident centers use finite, deterministic kernel values even
+    // though the radial pressure gradient is undefined at exactly zero.
+    piz::SphFluid2D coincident_fluid(pressure_settings);
+    piz::SphFluidParticle2D coincident_a;
+    coincident_a.position = {0.0, 0.0};
+    coincident_a.velocity = {0.0, 0.5};
+    coincident_a.mass = 1.0;
+    piz::SphFluidParticle2D coincident_b = coincident_a;
+    coincident_b.velocity = {0.0, -0.5};
+    coincident_fluid.add_particle(coincident_a);
+    coincident_fluid.add_particle(coincident_b);
+    if (!coincident_fluid.step(0.001) ||
+        coincident_fluid.last_neighbor_pair_count() != 1 ||
+        !std::isfinite(coincident_fluid.particles()[0].density) ||
+        !std::isfinite(coincident_fluid.particles()[1].density) ||
+        !coincident_fluid.particles()[0].position.is_finite() ||
+        !coincident_fluid.particles()[1].position.is_finite() ||
+        !coincident_fluid.particles()[0].velocity.is_finite() ||
+        !coincident_fluid.particles()[1].velocity.is_finite())
+        throw std::runtime_error(
+            "SPH coincident particles must keep density and integrated state finite");
+
+    // If pressure overflows numerically, the update must fail transactionally:
+    // no particle position, velocity, density or pressure may be partially committed.
+    auto overflow_settings = pressure_settings;
+    overflow_settings.pressure_stiffness =
+        std::numeric_limits<double>::max();
+    piz::SphFluid2D overflow_fluid(overflow_settings);
+    piz::SphFluidParticle2D overflow_left;
+    overflow_left.position = {-0.25, 0.0};
+    overflow_left.mass = 1.0;
+    piz::SphFluidParticle2D overflow_right;
+    overflow_right.position = {0.25, 0.0};
+    overflow_right.mass = 1.0;
+    overflow_fluid.add_particle(overflow_left);
+    overflow_fluid.add_particle(overflow_right);
+    if (overflow_fluid.step(0.001))
+        throw std::runtime_error("SPH pressure overflow must be rejected");
+    for (const auto& particle : overflow_fluid.particles()) {
+        if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
+            particle.density != 0.0 || particle.pressure != 0.0)
+            throw std::runtime_error(
+                "Failed SPH steps must not partially commit particle state");
+    }
+
     bool invalid_settings_rejected = false;
     try {
         auto invalid = pressure_settings;
