@@ -1,0 +1,41 @@
+#pragma once
+
+#include "engine/broadphase.hpp"
+#include "engine/particle.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace piz {
+
+struct ParticleContact2D {
+    std::uint32_t particle_a{0};
+    std::uint32_t particle_b{0};
+    Vector2 point{};
+    Vector2 normal{};
+    double penetration{0.0};
+};
+
+class ParticleCollisionPipeline2D {
+public:
+    explicit ParticleCollisionPipeline2D(double cell_size = 1.0,
+                                          std::size_t max_cells_per_particle = 4096) noexcept
+        : broadphase_(cell_size, max_cells_per_particle) {}
+
+    [[nodiscard]] bool solve(std::vector<Particle>& particles,
+                             std::vector<ParticleContact2D>& contacts,
+                             double restitution = 0.0,
+                             double friction = 0.5,
+                             double correction_percent = 0.8,
+                             double penetration_slop = 0.001) const;
+
+private:
+    UniformGridBroadphase2D broadphase_;
+    // Retained storage avoids repeated allocations in the fixed-step particle path.
+    // Like the rigid-body pipeline, an instance is single-threaded/non-reentrant.
+    mutable BroadphaseWorkspace2D broadphase_workspace_;
+    mutable std::vector<BroadphaseProxy2D> proxies_scratch_;
+    mutable std::vector<BroadphasePair2D> pairs_scratch_;
+};
+
+} // namespace piz

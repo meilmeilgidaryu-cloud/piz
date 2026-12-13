@@ -25,6 +25,29 @@ void test_simulation() {
     if (simulation.particles().front().position.y != before)
         throw std::runtime_error("Invalid frame deltas must not advance simulation");
 
+    // Integrated particle-particle contacts share the fixed-step world clock.
+    piz::SimulationSettings particle_settings;
+    particle_settings.gravity = {0.0, 0.0};
+    piz::Simulation particle_world(particle_settings);
+    piz::Particle particle_left;
+    particle_left.position = {-0.4, 0.0};
+    particle_left.velocity = {1.0, 0.0};
+    particle_left.radius = 0.5;
+    piz::Particle particle_right;
+    particle_right.position = {0.4, 0.0};
+    particle_right.velocity = {-1.0, 0.0};
+    particle_right.radius = 0.5;
+    particle_world.add_particle(particle_left);
+    particle_world.add_particle(particle_right);
+    particle_world.step();
+    if (!particle_world.last_particle_collision_step_succeeded() ||
+        !particle_world.last_collision_step_succeeded() ||
+        particle_world.particle_collision_contacts().size() != 1 ||
+        std::abs(particle_world.particles()[0].velocity.x + 1.0) > 1e-8 ||
+        std::abs(particle_world.particles()[1].velocity.x - 1.0) > 1e-8)
+        throw std::runtime_error(
+            "Fixed-step Simulation must resolve and expose particle-particle contacts");
+
     piz::Simulation bounded;
     bounded.advance(1.0);
     if (bounded.total_steps() != bounded.settings().max_substeps)

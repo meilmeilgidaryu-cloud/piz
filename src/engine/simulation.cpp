@@ -23,6 +23,13 @@ Simulation::Simulation(SimulationSettings settings) : settings_(settings) {
 }
 
 Particle& Simulation::add_particle(const Particle& particle) {
+    if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
+        !particle.accumulated_force.is_finite() ||
+        !std::isfinite(particle.mass) || particle.mass <= 0.0 ||
+        !std::isfinite(particle.radius) || particle.radius <= 0.0 ||
+        particles_.size() >= static_cast<std::size_t>(
+            std::numeric_limits<std::uint32_t>::max()))
+        throw std::invalid_argument("particle state, mass and radius must be valid");
     particles_.push_back(particle);
     return particles_.back();
 }
@@ -52,6 +59,8 @@ RigidBody2D& Simulation::add_rigid_body(const RigidBody2D& body,
 
 void Simulation::clear() noexcept {
     particles_.clear();
+    particle_collision_contacts_.clear();
+    last_particle_collision_step_succeeded_ = true;
     rigid_bodies_.clear();
     rigid_body_half_extents_.clear();
     collision_contacts_.clear();
@@ -83,11 +92,16 @@ void Simulation::advance(double frame_delta_seconds) {
 void Simulation::step() {
     // Never expose contacts from an earlier frame if this step fails before detection.
     collision_contacts_.clear();
+    particle_collision_contacts_.clear();
     for (auto& particle : particles_) {
         if (!particle.is_static)
             particle.apply_force(settings_.gravity * particle.mass);
         particle.integrate(settings_.fixed_time_step);
     }
+    last_particle_collision_step_succeeded_ =
+        particle_collision_pipeline_.solve(
+            particles_, particle_collision_contacts_,
+            settings_.restitution, settings_.friction);
 
     auto& previous_bounds = previous_bounds_scratch_;
     auto& previous_angles = previous_angles_scratch_;
@@ -155,6 +169,8 @@ void Simulation::step() {
                                      settings_.restitution, settings_.friction);
     }
 
+    last_collision_step_succeeded_ =
+        last_collision_step_succeeded_ && last_particle_collision_step_succeeded_;
     simulated_time_ += settings_.fixed_time_step;
     ++total_steps_;
 }

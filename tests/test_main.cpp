@@ -2,6 +2,7 @@
 #include <iostream>
 
 void test_vector2();
+void test_particle_collision();
 void test_simulation();
 void test_rigid_body();
 void test_collision();
@@ -12,6 +13,7 @@ void test_collision_pipeline();
 int main() {
     try {
         test_vector2();
+        test_particle_collision();
         test_simulation();
         test_rigid_body();
         test_collision();

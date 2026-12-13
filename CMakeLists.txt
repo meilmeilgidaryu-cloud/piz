@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(piz_engine
     src/engine/particle.cpp
+    src/engine/particle_collision.cpp
     src/engine/rigid_body.cpp
     src/engine/simulation.cpp
 )
@@ -39,6 +40,7 @@ if(PIZ_BUILD_TESTS)
     add_executable(piz_engine_tests
         tests/test_main.cpp
         tests/test_vector2.cpp
+        tests/test_particle_collision.cpp
         tests/test_simulation.cpp
         tests/test_rigid_body.cpp
         tests/test_collision.cpp
