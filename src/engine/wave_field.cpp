@@ -62,6 +62,14 @@ bool WaveField2D::configure(const WaveFieldSettings2D& settings) {
     return true;
 }
 
+bool WaveField2D::set_boundary_mode(WaveBoundaryMode2D mode) noexcept {
+    if (mode != WaveBoundaryMode2D::fixed_zero &&
+        mode != WaveBoundaryMode2D::reflective)
+        return false;
+    settings_.boundary_mode = mode;
+    return true;
+}
+
 bool WaveField2D::add_impulse(std::size_t x, std::size_t y,
                               double amplitude) {
     if (!is_configured() || x == 0 || y == 0 ||

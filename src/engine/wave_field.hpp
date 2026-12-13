@@ -27,6 +27,7 @@ public:
     explicit WaveField2D(WaveFieldSettings2D settings);
 
     [[nodiscard]] bool configure(const WaveFieldSettings2D& settings);
+    [[nodiscard]] bool set_boundary_mode(WaveBoundaryMode2D mode) noexcept;
     [[nodiscard]] bool add_impulse(std::size_t x, std::size_t y,
                                    double amplitude);
     [[nodiscard]] bool step(double delta_seconds);

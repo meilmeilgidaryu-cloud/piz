@@ -177,20 +177,13 @@ bool add_wave_impulse_at_world(const piz::Vector2& world_position) {
 }
 
 bool toggle_wave_boundary_mode() {
+    if (!ensure_wave_field()) return false;
     auto& wave = g_simulation.wave_field();
-    piz::WaveFieldSettings2D settings = wave.settings();
-    if (!wave.is_configured()) {
-        settings.width = 65;
-        settings.height = 49;
-        settings.cell_spacing = 0.10;
-        settings.wave_speed = 1.0;
-        settings.damping = 0.08;
-    }
-    settings.boundary_mode =
-        settings.boundary_mode == piz::WaveBoundaryMode2D::fixed_zero
+    const auto next_mode =
+        wave.settings().boundary_mode == piz::WaveBoundaryMode2D::fixed_zero
             ? piz::WaveBoundaryMode2D::reflective
             : piz::WaveBoundaryMode2D::fixed_zero;
-    return wave.configure(settings);
+    return wave.set_boundary_mode(next_mode);
 }
 
 void set_button_font(HWND control) {

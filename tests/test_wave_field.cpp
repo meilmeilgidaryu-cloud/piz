@@ -129,12 +129,32 @@ void test_wave_field() {
     if (!(reflective_edge_maximum > 1e-8))
         throw std::runtime_error("Reflective wave boundaries must return a non-zero pulse to the edge");
 
+    // Switching boundary modes must preserve the current wave time level;
+    // the selected mode is applied by the following step, not by reallocation.
+    const auto wave_state_before_boundary_switch = reflective.displacements();
+    if (!reflective.has_activity() ||
+        !reflective.set_boundary_mode(piz::WaveBoundaryMode2D::fixed_zero) ||
+        reflective.settings().boundary_mode != piz::WaveBoundaryMode2D::fixed_zero ||
+        reflective.displacements() != wave_state_before_boundary_switch)
+        throw std::runtime_error(
+            "Changing wave boundary mode must preserve the active displacement state");
+    if (!reflective.step(0.01))
+        throw std::runtime_error("Wave field must step after changing boundary mode");
+    for (std::size_t x = 0; x < reflective_settings.width; ++x) {
+        if (reflective.displacement_at(x, 0) != 0.0 ||
+            reflective.displacement_at(x, reflective_settings.height - 1) != 0.0)
+            throw std::runtime_error(
+                "Fixed-zero boundary mode must take effect on the next step");
+    }
+
     // Unknown boundary enums are rejected without mutating the configured field.
     auto invalid_boundary_settings = reflective_settings;
     invalid_boundary_settings.boundary_mode =
         static_cast<piz::WaveBoundaryMode2D>(255);
     if (reflective.configure(invalid_boundary_settings) ||
-        reflective.settings().boundary_mode != piz::WaveBoundaryMode2D::reflective)
+        reflective.settings().boundary_mode != piz::WaveBoundaryMode2D::fixed_zero ||
+        reflective.set_boundary_mode(static_cast<piz::WaveBoundaryMode2D>(255)) ||
+        reflective.settings().boundary_mode != piz::WaveBoundaryMode2D::fixed_zero)
         throw std::runtime_error("Wave field must reject unsupported boundary modes transactionally");
 
     piz::WaveField2D disabled;
