@@ -45,8 +45,23 @@ void test_broadphase() {
     require(limited.compute_pairs(oversized, pairs), "Oversized proxies must use fallback");
     require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 3}) != pairs.end(),
             "Fallback must retain possible pairs");
-    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 5}) != pairs.end(),
-            "Fallback must conservatively pair with distant proxies");
+    require(std::find(pairs.begin(), pairs.end(), piz::BroadphasePair2D{1, 5}) == pairs.end(),
+            "Fallback must reject distant non-overlapping proxies");
+
+    // Sharing a grid cell is not sufficient: separated AABBs must be filtered
+    // before candidate pairs reach the narrowphase.
+    const std::vector<piz::BroadphaseProxy2D> same_cell_separated{
+        {20, {{0.10, 0.10}, {0.12, 0.12}}},
+        {21, {{0.30, 0.10}, {0.32, 0.12}}},
+        {22, {{0.11, 0.11}, {0.13, 0.13}}}
+    };
+    require(grid.compute_pairs(same_cell_separated, pairs),
+            "Same-cell separated proxies must be accepted");
+    require(pairs.size() == 2,
+            "Only the two genuinely overlapping same-cell AABBs must be returned");
+    require(std::binary_search(pairs.begin(), pairs.end(), piz::BroadphasePair2D{20, 22}) &&
+            std::binary_search(pairs.begin(), pairs.end(), piz::BroadphasePair2D{21, 22}),
+            "Same-cell AABB overlaps must be retained");
 
     const std::vector<piz::BroadphaseProxy2D> duplicate_ids{
         {4, {{0.0, 0.0}, {1.0, 1.0}}},
@@ -62,8 +77,8 @@ void test_broadphase() {
     require(!piz::UniformGridBroadphase2D(0.0).compute_pairs({}, pairs),
             "Zero cell size must be rejected");
 
-    // Deterministic randomized completeness check: true overlaps must be
-    // included in the broadphase candidate superset.
+    // Deterministic randomized completeness check: every true AABB overlap
+    // must be returned, while non-overlapping cell neighbors are filtered.
     std::uint32_t random_state = 0x91E10DA5U;
     const auto next_random = [&random_state]() {
         random_state = random_state * 1664525U + 1013904223U;

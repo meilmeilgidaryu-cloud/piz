@@ -42,10 +42,11 @@ public:
             std::int64_t min_x;
             std::int64_t min_y;
             std::uint32_t id;
+            Aabb2D bounds;
         };
         std::vector<CellEntry> entries;
         entries.reserve(proxies.size());
-        std::vector<std::uint32_t> overflow;
+        std::vector<BroadphaseProxy2D> overflow;
         constexpr auto low = std::numeric_limits<std::int64_t>::min() + 1;
         constexpr auto high = std::numeric_limits<std::int64_t>::max() - 1;
         for (const auto& proxy : proxies) {
@@ -54,7 +55,7 @@ public:
                 !to_cell(proxy.bounds.max.x, max_x) || !to_cell(proxy.bounds.max.y, max_y) ||
                 min_x < low || min_y < low || max_x > high || max_y > high ||
                 min_x > max_x || min_y > max_y) {
-                overflow.push_back(proxy.id);
+                overflow.push_back(proxy);
                 continue;
             }
             const long double width = static_cast<long double>(max_x) -
@@ -64,12 +65,12 @@ public:
             const long double cell_count = width * height;
             if (!std::isfinite(cell_count) ||
                 cell_count > static_cast<long double>(max_cells_per_proxy_)) {
-                overflow.push_back(proxy.id);
+                overflow.push_back(proxy);
                 continue;
             }
             for (auto x = min_x;; ++x) {
                 for (auto y = min_y;; ++y) {
-                    entries.push_back({x, y, min_x, min_y, proxy.id});
+                    entries.push_back({x, y, min_x, min_y, proxy.id, proxy.bounds});
                     if (y == max_y) break;
                 }
                 if (x == max_x) break;
@@ -80,8 +81,12 @@ public:
             if (a.y != b.y) return a.y < b.y;
             return a.id < b.id;
         });
-        const auto add_pair = [&pairs](std::uint32_t a, std::uint32_t b) {
-            if (a == b) return;
+        const auto add_pair = [&pairs](std::uint32_t a, const Aabb2D& bounds_a,
+                                       std::uint32_t b, const Aabb2D& bounds_b) {
+            if (a == b || bounds_a.min.x > bounds_b.max.x ||
+                bounds_a.max.x < bounds_b.min.x ||
+                bounds_a.min.y > bounds_b.max.y ||
+                bounds_a.max.y < bounds_b.min.y) return;
             if (a > b) std::swap(a, b);
             pairs.emplace_back(a, b);
         };
@@ -101,14 +106,18 @@ public:
                         std::max(entries[i].min_y, entries[j].min_y);
                     if (entries[begin].x == first_common_x &&
                         entries[begin].y == first_common_y)
-                        add_pair(entries[i].id, entries[j].id);
+                        add_pair(entries[i].id, entries[i].bounds,
+                                 entries[j].id, entries[j].bounds);
                 }
             }
             begin = end;
         }
-        // Conservative fallback: oversized proxies are paired with every proxy.
-        for (const auto id : overflow)
-            for (const auto& proxy : proxies) add_pair(id, proxy.id);
+        // Oversized proxies bypass the grid but still use exact AABB filtering.
+        // This preserves completeness without flooding the narrowphase with
+        // distant false positives.
+        for (const auto& large : overflow)
+            for (const auto& proxy : proxies)
+                add_pair(large.id, large.bounds, proxy.id, proxy.bounds);
         std::sort(pairs.begin(), pairs.end());
         pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
         return true;
