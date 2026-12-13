@@ -53,7 +53,7 @@ void test_broadphase() {
     const std::vector<piz::BroadphaseProxy2D> same_cell_separated{
         {20, {{0.10, 0.10}, {0.12, 0.12}}},
         {21, {{0.30, 0.10}, {0.32, 0.12}}},
-        {22, {{0.11, 0.11}, {0.13, 0.13}}}
+        {22, {{0.15, 0.11}, {0.35, 0.31}}}
     };
     require(grid.compute_pairs(same_cell_separated, pairs),
             "Same-cell separated proxies must be accepted");
