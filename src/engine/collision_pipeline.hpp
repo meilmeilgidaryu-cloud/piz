@@ -209,8 +209,10 @@ public:
             !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
             return false;
 
-        std::vector<BroadphaseProxy2D> proxies;
-        std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
+        auto& proxies = static_sweep_proxies_scratch_;
+        auto& by_id = static_sweep_by_id_scratch_;
+        proxies.clear();
+        by_id.clear();
         proxies.reserve(bodies.size());
         by_id.reserve(bodies.size());
         for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -239,15 +241,12 @@ public:
                 ? it->second : static_cast<std::size_t>(-1);
         };
 
-        std::vector<BroadphasePair2D> pairs;
+        auto& pairs = static_sweep_pairs_scratch_;
+        pairs.clear();
         if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
-        struct Candidate {
-            double time{1.0};
-            Vector2 normal{};
-            std::size_t static_index{static_cast<std::size_t>(-1)};
-            bool hit{false};
-        };
-        std::vector<Candidate> candidates(bodies.size());
+        auto& candidates = static_sweep_candidates_scratch_;
+        candidates.clear();
+        candidates.resize(bodies.size());
         for (const auto& pair : pairs) {
             const std::size_t ia = index_of(pair.first);
             const std::size_t ib = index_of(pair.second);
@@ -326,8 +325,10 @@ public:
             !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
             return false;
 
-        std::vector<BroadphaseProxy2D> proxies;
-        std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
+        auto& proxies = dynamic_sweep_proxies_scratch_;
+        auto& by_id = dynamic_sweep_by_id_scratch_;
+        proxies.clear();
+        by_id.clear();
         proxies.reserve(bodies.size());
         by_id.reserve(bodies.size());
         for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -357,7 +358,8 @@ public:
                 ? it->second : static_cast<std::size_t>(-1);
         };
 
-        std::vector<BroadphasePair2D> pairs;
+        auto& pairs = dynamic_sweep_pairs_scratch_;
+        pairs.clear();
         if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_scratch_)) return false;
         for (const auto& pair : pairs) {
             const std::size_t ia = index_of(pair.first);
@@ -641,6 +643,13 @@ private:
         std::array<ContactImpulseState2D, 2> impulses{};
     };
 
+    struct StaticSweepCandidate {
+        double time{1.0};
+        Vector2 normal{};
+        std::size_t static_index{static_cast<std::size_t>(-1)};
+        bool hit{false};
+    };
+
     UniformGridBroadphase2D broadphase_;
     mutable BroadphaseWorkspace2D broadphase_workspace_scratch_;
     // Scratch buffers are retained across calls to avoid per-step heap churn.
@@ -650,6 +659,13 @@ private:
     mutable std::vector<BroadphasePair2D> detect_pairs_scratch_;
     mutable std::vector<std::pair<std::uint32_t, RigidBody2D*>> solve_by_id_scratch_;
     mutable std::vector<ContactSolveState> solve_states_scratch_;
+    mutable std::vector<BroadphaseProxy2D> static_sweep_proxies_scratch_;
+    mutable std::vector<std::pair<std::uint32_t, std::size_t>> static_sweep_by_id_scratch_;
+    mutable std::vector<BroadphasePair2D> static_sweep_pairs_scratch_;
+    mutable std::vector<StaticSweepCandidate> static_sweep_candidates_scratch_;
+    mutable std::vector<BroadphaseProxy2D> dynamic_sweep_proxies_scratch_;
+    mutable std::vector<std::pair<std::uint32_t, std::size_t>> dynamic_sweep_by_id_scratch_;
+    mutable std::vector<BroadphasePair2D> dynamic_sweep_pairs_scratch_;
     mutable std::vector<std::pair<std::uint32_t, std::size_t>> scheduler_by_id_scratch_;
     mutable std::vector<BroadphaseProxy2D> scheduler_proxies_scratch_;
     mutable std::vector<BroadphasePair2D> scheduler_pairs_scratch_;
