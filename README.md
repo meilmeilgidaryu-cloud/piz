@@ -42,7 +42,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Performance benchmark
-Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for sparse and dense uniform-grid broadphase scenarios and particle integration at 100, 1,000 and 5,000 objects. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile.
+Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for sparse and same-cell uniform-grid broadphase scenarios, particle integration (100 through 10,000 particles), and rigid-body simulation (100 through 1,000 bodies). Broadphase rows report both candidate-pair count and actual AABB-overlap count, making spatial-grid false positives visible. The same-cell case intentionally places small, non-overlapping proxies in one grid cell to stress candidate generation separately from true physical overlap. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile; generic GitHub-hosted runner timings are not target-hardware certification.
 
 ## CI
 All automated builds and tests use GitHub-hosted Windows runners. Self-hosted runners are not used.
