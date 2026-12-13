@@ -253,6 +253,64 @@ void test_sph_fluid() {
         throw std::runtime_error(
             "Off-centre SPH boundary impact must transfer spin and conserve momentum");
 
+    // A later invalid extreme-velocity contact must not leave an earlier
+    // dynamic body or any SPH particle partially modified.
+    piz::SphFluid2D transactional_boundary_fluid(boundary_settings);
+    piz::SphFluidParticle2D valid_boundary_particle;
+    valid_boundary_particle.position = {-1.7, 0.55};
+    valid_boundary_particle.velocity = {0.0, -1.0};
+    valid_boundary_particle.mass = 0.05;
+    piz::SphFluidParticle2D overflow_boundary_particle;
+    overflow_boundary_particle.position = {2.3, 0.55};
+    overflow_boundary_particle.velocity = {
+        0.0, -std::numeric_limits<double>::max()};
+    overflow_boundary_particle.mass = 0.05;
+    transactional_boundary_fluid.add_particle(valid_boundary_particle);
+    transactional_boundary_fluid.add_particle(overflow_boundary_particle);
+
+    piz::RigidBody2D first_transaction_body;
+    first_transaction_body.position = {-2.0, 0.0};
+    first_transaction_body.mass = 2.0;
+    first_transaction_body.moment_of_inertia = 1.0;
+    piz::RigidBody2D second_transaction_body;
+    second_transaction_body.position = {2.0, 0.0};
+    second_transaction_body.mass = 2.0;
+    second_transaction_body.moment_of_inertia = 1.0;
+    const std::vector<piz::CollisionBody2D> transaction_shapes{
+        {1, {{-2.5, -0.5}, {-1.5, 0.5}}, &first_transaction_body,
+         {0.5, 0.5}, 0.0},
+        {2, {{1.5, -0.5}, {2.5, 0.5}}, &second_transaction_body,
+         {0.5, 0.5}, 0.0}
+    };
+    const auto first_body_position_before = first_transaction_body.position;
+    const auto first_body_velocity_before = first_transaction_body.velocity;
+    const double first_body_spin_before = first_transaction_body.angular_velocity;
+    const auto first_particle_position_before =
+        transactional_boundary_fluid.particles()[0].position;
+    const auto first_particle_velocity_before =
+        transactional_boundary_fluid.particles()[0].velocity;
+    const auto second_particle_position_before =
+        transactional_boundary_fluid.particles()[1].position;
+    const auto second_particle_velocity_before =
+        transactional_boundary_fluid.particles()[1].velocity;
+
+    if (transactional_boundary_fluid.resolve_rigid_boundaries(
+            transaction_shapes, 1.0, 0.0) ||
+        !transactional_boundary_fluid.boundary_contacts().empty() ||
+        (first_transaction_body.position - first_body_position_before).length() != 0.0 ||
+        (first_transaction_body.velocity - first_body_velocity_before).length() != 0.0 ||
+        first_transaction_body.angular_velocity != first_body_spin_before ||
+        (transactional_boundary_fluid.particles()[0].position -
+         first_particle_position_before).length() != 0.0 ||
+        (transactional_boundary_fluid.particles()[0].velocity -
+         first_particle_velocity_before).length() != 0.0 ||
+        (transactional_boundary_fluid.particles()[1].position -
+         second_particle_position_before).length() != 0.0 ||
+        (transactional_boundary_fluid.particles()[1].velocity -
+         second_particle_velocity_before).length() != 0.0)
+        throw std::runtime_error(
+            "Failed multi-contact SPH boundary response must roll back every body and fluid particle");
+
     bool invalid_settings_rejected = false;
     try {
         auto invalid = pressure_settings;
