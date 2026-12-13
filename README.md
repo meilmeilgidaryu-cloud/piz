@@ -12,7 +12,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 ## Current foundation
 - C++20 / CMake and a native Win32 desktop workbench
 - Fixed-step simulation clock, particles and rigid bodies
-- Uniform-grid broadphase, AABB/OBB narrowphase, accumulated sequential impulses, friction and penetration correction
+- Uniform-grid broadphase, AABB/OBB narrowphase, accumulated sequential impulses, configurable Coulomb friction and penetration correction
 - Translational swept-AABB CCD for fast static/dynamic and dynamic/dynamic impacts
 - GUI scene with selectable oriented rigid-body visuals, contact markers, pan/zoom, body creation and basic mass/static-state editing
 - Unit and integration tests plus repeatable CSV performance benchmarks
@@ -29,7 +29,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 
 ## Current continuous-collision limits
 
-CCD now advances translational motion through a globally time-ordered impact loop. After each impact, the remaining portion of the fixed step is reswept so transferred velocity can trigger further impacts (including simple multi-body chains). Rotating-shape sweeps remain deferred to the discrete OBB SAT path. Translational CCD now applies its impact impulse at the reconstructed AABB contact point, including angular effective mass and torque; Coulomb tangential friction is applied at the CCD impact point and bounded by the normal impulse; persistent/resting friction remains in the discrete solver. The scheduler has a bounded event budget and reports failure if that budget is exhausted; dense or highly constrained high-speed scenes still require additional stress testing.
+CCD now advances translational motion through a globally time-ordered impact loop. After each impact, the remaining portion of the fixed step is reswept so transferred velocity can trigger further impacts (including simple multi-body chains). Rotating-shape sweeps remain deferred to the discrete OBB SAT path. Translational CCD now applies its impact impulse at the reconstructed AABB contact point, including angular effective mass and torque; Coulomb tangential friction is applied at the CCD impact point and bounded by the normal impulse; persistent/resting friction remains in the discrete solver. The scheduler has a bounded event budget and reports failure if that budget is exhausted; dense or highly constrained high-speed scenes still require additional stress testing. `SimulationSettings::friction` configures the non-negative Coulomb coefficient used by both CCD impacts and the discrete contact solver.
 
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.

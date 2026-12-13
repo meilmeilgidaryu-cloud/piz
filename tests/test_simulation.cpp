@@ -55,6 +55,37 @@ void test_simulation() {
     if (!invalid_restitution_rejected)
         throw std::runtime_error("Out-of-range restitution must be rejected");
 
+    bool invalid_friction_rejected = false;
+    try {
+        auto invalid = bounded.settings();
+        invalid.friction = -0.1;
+        piz::Simulation invalid_simulation(invalid);
+    } catch (const std::invalid_argument&) {
+        invalid_friction_rejected = true;
+    }
+    if (!invalid_friction_rejected)
+        throw std::runtime_error("Negative friction must be rejected");
+
+    // Simulation settings must control both CCD impact friction and spin.
+    piz::SimulationSettings friction_settings{0.5, {0.0, 0.0}, 1};
+    friction_settings.friction = 0.5;
+    piz::Simulation friction_world(friction_settings);
+    piz::RigidBody2D friction_floor;
+    friction_floor.position = {0.0, 0.0};
+    friction_floor.is_static = true;
+    friction_world.add_rigid_body(friction_floor, {5.0, 0.5});
+    piz::RigidBody2D friction_box;
+    friction_box.position = {0.0, 2.0};
+    friction_box.velocity = {4.0, -4.0};
+    friction_world.add_rigid_body(friction_box, {0.5, 0.5});
+    friction_world.step();
+    const auto& friction_result = friction_world.rigid_bodies()[1];
+    if (!friction_world.last_collision_step_succeeded() ||
+        !(friction_result.velocity.x < 4.0) ||
+        std::abs(friction_result.angular_velocity) < 1e-6)
+        throw std::runtime_error(
+            "Simulation friction setting must affect CCD tangential velocity and spin");
+
     piz::Simulation world;
     piz::RigidBody2D floor;
     floor.position = {0.0, 0.0};

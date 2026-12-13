@@ -18,6 +18,8 @@ Simulation::Simulation(SimulationSettings settings) : settings_(settings) {
     if (!std::isfinite(settings_.restitution) || settings_.restitution < 0.0 ||
         settings_.restitution > 1.0)
         throw std::invalid_argument("restitution must be finite and in [0, 1]");
+    if (!std::isfinite(settings_.friction) || settings_.friction < 0.0)
+        throw std::invalid_argument("friction must be finite and non-negative");
 }
 
 Particle& Simulation::add_particle(const Particle& particle) {
@@ -130,7 +132,7 @@ void Simulation::step() {
     last_collision_step_succeeded_ =
         collision_pipeline_.advance_time_ordered_sweeps(
             collision_bodies, previous_bounds, previous_angles,
-            settings_.fixed_time_step, settings_.restitution);
+            settings_.fixed_time_step, settings_.restitution, settings_.friction);
 
     if (last_collision_step_succeeded_) {
         for (auto& entry : collision_bodies) {
@@ -145,7 +147,7 @@ void Simulation::step() {
         }
         last_collision_step_succeeded_ =
             collision_pipeline_.step(collision_bodies, collision_contacts_, 6,
-                                     settings_.restitution);
+                                     settings_.restitution, settings_.friction);
     }
 
     simulated_time_ += settings_.fixed_time_step;

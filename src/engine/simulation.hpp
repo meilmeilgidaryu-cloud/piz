@@ -13,6 +13,7 @@ struct SimulationSettings {
     Vector2 gravity{0.0, -9.80665};
     std::size_t max_substeps{16};
     double restitution{0.0};
+    double friction{0.5};
 };
 
 class Simulation {
