@@ -335,6 +335,16 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
               g_simulation.last_fluid_step_succeeded() ? L"READY" : L"FLUID ERROR",
               g_simulation.last_fluid_step_succeeded() ? RGB(95, 220, 160) : RGB(255, 105, 115),
               9, true);
+    const auto& fluid_particles = g_simulation.sph_fluid().particles();
+    double average_density = 0.0;
+    for (const auto& particle : fluid_particles)
+        average_density += particle.density;
+    if (!fluid_particles.empty())
+        average_density /= static_cast<double>(fluid_particles.size());
+    wchar_t density_text[48]{};
+    swprintf_s(density_text, L"%.3f", average_density);
+    draw_text(dc, 112, 528, L"AVG DENSITY", RGB(128, 157, 190), 9, true);
+    draw_text(dc, 112, 543, density_text, RGB(235, 241, 250), 10, true);
     draw_text(dc, 24, 500, L"SIMULATED TIME", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 518, std::to_wstring(g_simulation.simulated_time()) + L" s",
               RGB(235, 241, 250), 14, true);
@@ -398,23 +408,42 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     const int saved = SaveDC(dc);
     IntersectClipRect(dc, viewport.left + 1, viewport.top + 42,
                       viewport.right - 1, viewport.bottom - 1);
-    // SPH fluid is drawn as a distinct teal particle layer.
-    HBRUSH fluid_brush = CreateSolidBrush(RGB(53, 153, 145));
-    HGDIOBJ old_fluid_brush = SelectObject(dc, fluid_brush);
-    HPEN fluid_pen = CreatePen(PS_SOLID, 1, RGB(143, 235, 213));
-    HGDIOBJ old_fluid_pen = SelectObject(dc, fluid_pen);
+    // Render SPH density as a compact five-band palette. This gives immediate
+    // visual feedback for compression without allocating a brush per particle.
+    const auto& fluid_particles = g_simulation.sph_fluid().particles();
+    double maximum_density = 0.0;
+    for (const auto& particle : fluid_particles)
+        maximum_density = std::max(maximum_density, particle.density);
+    constexpr std::array<COLORREF, 5> fluid_colors{
+        RGB(48, 112, 155), RGB(52, 157, 172), RGB(71, 184, 151),
+        RGB(164, 190, 91), RGB(236, 177, 82)};
+    std::array<HBRUSH, fluid_colors.size()> fluid_brushes{};
+    std::array<HPEN, fluid_colors.size()> fluid_pens{};
+    for (std::size_t i = 0; i < fluid_colors.size(); ++i) {
+        fluid_brushes[i] = CreateSolidBrush(fluid_colors[i]);
+        fluid_pens[i] = CreatePen(PS_SOLID, 1, RGB(188, 226, 221));
+    }
     const int fluid_radius = static_cast<int>(
         std::lround(std::clamp(0.10 * scale, 3.0, 14.0)));
-    for (const auto& particle : g_simulation.sph_fluid().particles()) {
+    for (const auto& particle : fluid_particles) {
         const int x = center_x + static_cast<int>(particle.position.x * scale);
         const int y = center_y - static_cast<int>(particle.position.y * scale);
+        const double normalized_density = maximum_density > 0.0
+            ? std::clamp(particle.density / maximum_density, 0.0, 1.0) : 0.0;
+        const std::size_t color_index = std::min(
+            static_cast<std::size_t>(normalized_density * 4.999),
+            fluid_colors.size() - 1);
+        HGDIOBJ old_brush = SelectObject(dc, fluid_brushes[color_index]);
+        HGDIOBJ old_pen = SelectObject(dc, fluid_pens[color_index]);
         Ellipse(dc, x - fluid_radius, y - fluid_radius,
                 x + fluid_radius, y + fluid_radius);
+        SelectObject(dc, old_pen);
+        SelectObject(dc, old_brush);
     }
-    SelectObject(dc, old_fluid_pen);
-    SelectObject(dc, old_fluid_brush);
-    DeleteObject(fluid_pen);
-    DeleteObject(fluid_brush);
+    for (std::size_t i = 0; i < fluid_colors.size(); ++i) {
+        DeleteObject(fluid_pens[i]);
+        DeleteObject(fluid_brushes[i]);
+    }
 
     HBRUSH particle_brush = CreateSolidBrush(RGB(70, 174, 255));
     HBRUSH old_brush = static_cast<HBRUSH>(SelectObject(dc, particle_brush));
