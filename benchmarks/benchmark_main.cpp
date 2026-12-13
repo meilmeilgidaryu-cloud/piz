@@ -177,6 +177,67 @@ void benchmark_dense_particle_collisions(std::size_t count) {
               << measured_contacts << ',' << actual_overlaps << '\n';
 }
 
+void benchmark_dense_particle_rigid_collisions(std::size_t count) {
+    constexpr double radius = 0.30;
+    constexpr double particle_y = 0.75;
+    constexpr double spacing = 0.70;
+    const piz::Vector2 half_extents{
+        static_cast<double>(count) * spacing * 0.5 + 1.0, 0.5};
+
+    piz::RigidBody2D floor;
+    floor.is_static = true;
+    const piz::Vector2 floor_world_half{half_extents.x, half_extents.y};
+    const piz::Aabb2D floor_bounds{
+        floor.position - floor_world_half, floor.position + floor_world_half};
+    const std::vector<piz::CollisionBody2D> rigid_bodies{
+        {1, floor_bounds, &floor, half_extents, 0.0}};
+
+    std::vector<piz::Particle> particles(count);
+    std::vector<piz::Vector2> initial_positions;
+    initial_positions.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const double x =
+            (static_cast<double>(i) - (static_cast<double>(count) - 1.0) * 0.5) *
+            spacing;
+        particles[i].position = {x, particle_y};
+        particles[i].velocity = {0.0, -1.0};
+        particles[i].radius = radius;
+        initial_positions.push_back(particles[i].position);
+    }
+
+    std::size_t actual_overlaps = 0;
+    for (const auto& particle : particles) {
+        const double dx = std::max(std::abs(particle.position.x) - half_extents.x, 0.0);
+        const double dy = std::max(std::abs(particle.position.y) - half_extents.y, 0.0);
+        if (std::hypot(dx, dy) < particle.radius) ++actual_overlaps;
+    }
+
+    piz::ParticleCollisionPipeline2D pipeline(1.0);
+    std::vector<piz::ParticleRigidContact2D> contacts;
+    std::size_t measured_contacts = 0;
+    const double elapsed = measure_milliseconds([&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            particles[i].position = initial_positions[i];
+            particles[i].velocity = {0.0, -1.0};
+            particles[i].radius = radius;
+        }
+        if (!pipeline.solve_against_rigid_bodies(
+                particles, rigid_bodies, contacts, 0.0, 0.5)) {
+            std::cerr << "Dense particle-rigid benchmark rejected input.\n";
+            std::exit(8);
+        }
+        measured_contacts = contacts.size();
+    }, 7);
+
+    if (measured_contacts != actual_overlaps) {
+        std::cerr << "Dense particle-rigid contact count did not match circle/OBB geometry.\n";
+        std::exit(9);
+    }
+    std::cout << "particle_rigid_collision_dense_step," << count << ",0.00,"
+              << std::fixed << std::setprecision(4) << elapsed << ','
+              << measured_contacts << ',' << actual_overlaps << '\n';
+}
+
 void benchmark_dense_collision_pipeline(std::size_t count) {
     const std::size_t side = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<double>(count))));
@@ -253,6 +314,9 @@ int main() {
     // Particle-circle contacts are benchmarked independently from rigid bodies.
     for (const std::size_t count : {100U, 400U, 900U})
         benchmark_dense_particle_collisions(count);
+    // Mixed circle/OBB contacts exercise the particle-to-rigid impulse path.
+    for (const std::size_t count : {100U, 400U, 900U})
+        benchmark_dense_particle_rigid_collisions(count);
     // Sweep cell sizes on identical 1,000-proxy geometry to quantify the
     // candidate-count versus grid-entry/sort-cost trade-off.
     for (const double cell_size : {0.10, 0.20, 0.40, 0.80, 2.00})

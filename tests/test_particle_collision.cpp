@@ -127,6 +127,46 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle-to-rigid impulse must transfer momentum to a dynamic body");
 
+    // An off-centre impact against a dynamic OBB transfers angular momentum
+    // while conserving the linear momentum of the particle/body pair.
+    piz::RigidBody2D off_center_body;
+    off_center_body.mass = 2.0;
+    off_center_body.moment_of_inertia = 1.0;
+    const std::vector<piz::CollisionBody2D> off_center_shape{
+        {1, {{-0.5, -0.5}, {0.5, 0.5}}, &off_center_body, {0.5, 0.5}, 0.0}};
+    piz::Particle off_center_particle;
+    off_center_particle.position = {0.3, 0.8};
+    off_center_particle.velocity = {0.0, -1.0};
+    off_center_particle.radius = 0.5;
+    std::vector<piz::Particle> off_center_particles{off_center_particle};
+    const double off_center_momentum_before =
+        off_center_particle.mass * off_center_particle.velocity.y +
+        off_center_body.mass * off_center_body.velocity.y;
+    if (!pipeline.solve_against_rigid_bodies(
+            off_center_particles, off_center_shape, particle_rigid_contacts, 0.0, 0.0) ||
+        particle_rigid_contacts.size() != 1 ||
+        std::abs(off_center_body.angular_velocity) < 0.05 ||
+        std::abs(off_center_particles[0].mass * off_center_particles[0].velocity.y +
+                 off_center_body.mass * off_center_body.velocity.y -
+                 off_center_momentum_before) > 1e-7)
+        throw std::runtime_error(
+            "Off-centre particle-to-OBB impact must transfer spin and conserve momentum");
+
+    // Tangential friction at a static OBB floor must be Coulomb-bounded by
+    // the normal impulse and reduce, but not reverse, horizontal particle speed.
+    piz::Particle sliding_particle;
+    sliding_particle.position = {0.0, 0.8};
+    sliding_particle.velocity = {2.0, -2.0};
+    sliding_particle.radius = 0.5;
+    std::vector<piz::Particle> sliding_particles{sliding_particle};
+    if (!pipeline.solve_against_rigid_bodies(
+            sliding_particles, floor_shape, particle_rigid_contacts, 0.0, 0.5) ||
+        particle_rigid_contacts.size() != 1 ||
+        !(sliding_particles[0].velocity.x > 0.0 &&
+          sliding_particles[0].velocity.x < sliding_particle.velocity.x))
+        throw std::runtime_error(
+            "Particle-to-static-OBB friction must reduce tangential velocity without reversal");
+
     // Rotated OBB contact uses its true local geometry rather than the enclosing AABB.
     piz::RigidBody2D rotated_wall;
     rotated_wall.is_static = true;
