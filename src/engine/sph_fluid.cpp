@@ -54,6 +54,36 @@ SphFluidParticle2D& SphFluid2D::add_particle(const SphFluidParticle2D& particle)
     return particles_.back();
 }
 
+bool SphFluid2D::set_settings(const SphFluidSettings2D& settings) {
+    if (!valid_settings(settings)) return false;
+    const double h2 = settings.smoothing_length * settings.smoothing_length;
+    if (!std::isfinite(h2) || h2 <= 0.0) return false;
+
+    settings_ = settings;
+    broadphase_ = UniformGridBroadphase2D(settings_.smoothing_length * 0.5, 4096);
+    boundary_collision_pipeline_ =
+        ParticleCollisionPipeline2D(settings_.smoothing_length);
+    boundary_contacts_.clear();
+    boundary_particles_scratch_.clear();
+    proxies_scratch_.clear();
+    pairs_scratch_.clear();
+    broadphase_workspace_.ids.clear();
+    broadphase_workspace_.entries.clear();
+    broadphase_workspace_.overflow.clear();
+    density_scratch_.clear();
+    pressure_scratch_.clear();
+    force_scratch_.clear();
+    next_position_scratch_.clear();
+    next_velocity_scratch_.clear();
+    last_candidate_pair_count_ = 0;
+    last_neighbor_pair_count_ = 0;
+    for (auto& particle : particles_) {
+        particle.density = 0.0;
+        particle.pressure = 0.0;
+    }
+    return true;
+}
+
 void SphFluid2D::clear() noexcept {
     particles_.clear();
     boundary_particles_scratch_.clear();

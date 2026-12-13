@@ -33,6 +33,8 @@ class SphFluid2D {
 public:
     explicit SphFluid2D(SphFluidSettings2D settings = {});
 
+    [[nodiscard]] bool set_settings(const SphFluidSettings2D& settings);
+
     SphFluidParticle2D& add_particle(const SphFluidParticle2D& particle = {});
     void clear() noexcept;
     [[nodiscard]] bool step(double delta_seconds);

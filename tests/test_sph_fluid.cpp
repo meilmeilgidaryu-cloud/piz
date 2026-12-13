@@ -347,6 +347,38 @@ void test_sph_fluid() {
         throw std::runtime_error(
             "SPH boundary collision radius setting must control circle/OBB contact size");
 
+    // SPH can be reconfigured through the Simulation-owned fluid instance.
+    // Valid changes rebuild the smoothing-length broadphase and invalidate
+    // stale derived density/pressure values while preserving physical state.
+    piz::SphFluid2D configurable_fluid(pressure_settings);
+    piz::SphFluidParticle2D configurable_particle;
+    configurable_particle.position = {2.0, 3.0};
+    configurable_particle.velocity = {0.5, -0.25};
+    configurable_fluid.add_particle(configurable_particle);
+    auto reconfigured_settings = pressure_settings;
+    reconfigured_settings.smoothing_length = 0.75;
+    reconfigured_settings.boundary_particle_radius = 0.2;
+    reconfigured_settings.viscosity = 0.4;
+    if (!configurable_fluid.set_settings(reconfigured_settings) ||
+        configurable_fluid.settings().smoothing_length != 0.75 ||
+        configurable_fluid.settings().boundary_particle_radius != 0.2 ||
+        configurable_fluid.settings().viscosity != 0.4 ||
+        configurable_fluid.particles().size() != 1 ||
+        configurable_fluid.particles()[0].position.x != 2.0 ||
+        configurable_fluid.particles()[0].velocity.y != -0.25 ||
+        configurable_fluid.particles()[0].density != 0.0 ||
+        configurable_fluid.particles()[0].pressure != 0.0)
+        throw std::runtime_error(
+            "SPH valid reconfiguration must preserve physical state and refresh derived values");
+
+    auto rejected_reconfiguration = reconfigured_settings;
+    rejected_reconfiguration.boundary_particle_radius = 0.0;
+    if (configurable_fluid.set_settings(rejected_reconfiguration) ||
+        configurable_fluid.settings().boundary_particle_radius != 0.2 ||
+        configurable_fluid.particles().size() != 1)
+        throw std::runtime_error(
+            "Invalid SPH reconfiguration must leave the active settings and particles unchanged");
+
     bool invalid_particle_rejected = false;
     try {
         piz::SphFluid2D invalid_fluid;
