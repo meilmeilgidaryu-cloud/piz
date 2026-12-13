@@ -36,6 +36,8 @@ private:
     mutable BroadphaseWorkspace2D broadphase_workspace_;
     mutable std::vector<BroadphaseProxy2D> proxies_scratch_;
     mutable std::vector<BroadphasePair2D> pairs_scratch_;
+    mutable std::vector<Particle> no_contact_snapshot_;
+    mutable bool no_contact_snapshot_valid_{false};
 };
 
 } // namespace piz

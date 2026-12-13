@@ -52,6 +52,19 @@ void test_particle_collision() {
         friction_pair[1].velocity.y >= 2.0)
         throw std::runtime_error("Particle collision friction must reduce tangential speed");
 
+    // A no-contact frame is cached, but changing collision-relevant state
+    // must invalidate the cache and detect the newly dynamic overlapping pair.
+    piz::Particle fixed_a;
+    piz::Particle fixed_b;
+    fixed_a.is_static = true;
+    fixed_b.is_static = true;
+    std::vector<piz::Particle> unchanged_pair{fixed_a, fixed_b};
+    if (!pipeline.solve(unchanged_pair, contacts) || !contacts.empty())
+        throw std::runtime_error("Overlapping static particles must not generate solver contacts");
+    unchanged_pair[1].is_static = false;
+    if (!pipeline.solve(unchanged_pair, contacts) || contacts.size() != 1)
+        throw std::runtime_error("Changing static state must invalidate a no-contact cache");
+
     // Reusing the pipeline with no possible pairs must clear old contacts.
     std::vector<piz::Particle> isolated(1);
     isolated.front().position = {100.0, 100.0};

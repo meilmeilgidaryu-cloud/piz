@@ -16,6 +16,13 @@ namespace {
     return a.x * b.x + a.y * b.y;
 }
 
+[[nodiscard]] bool same_state(const Particle& a, const Particle& b) noexcept {
+    return a.position.x == b.position.x && a.position.y == b.position.y &&
+           a.velocity.x == b.velocity.x && a.velocity.y == b.velocity.y &&
+           a.mass == b.mass && a.radius == b.radius &&
+           a.is_static == b.is_static;
+}
+
 } // namespace
 
 bool ParticleCollisionPipeline2D::solve(
@@ -32,21 +39,37 @@ bool ParticleCollisionPipeline2D::solve(
         correction_percent < 0.0 || correction_percent > 1.0 ||
         !std::isfinite(penetration_slop) || penetration_slop < 0.0 ||
         particles.size() > static_cast<std::size_t>(
-            std::numeric_limits<std::uint32_t>::max()))
+            std::numeric_limits<std::uint32_t>::max())) {
+        no_contact_snapshot_valid_ = false;
         return false;
+    }
+
+    // An unchanged frame with no prior contacts cannot create a new overlap.
+    // This is a cheap O(n) scan that avoids rebuilding and sorting the grid
+    // for stationary particle clouds (a common low-CPU workload).
+    bool unchanged = no_contact_snapshot_valid_ &&
+                     no_contact_snapshot_.size() == particles.size();
+    for (std::size_t i = 0; i < particles.size(); ++i) {
+        const auto& particle = particles[i];
+        if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
+            !particle.accumulated_force.is_finite() ||
+            !std::isfinite(particle.mass) || particle.mass <= 0.0 ||
+            !std::isfinite(particle.radius) || particle.radius <= 0.0 ||
+            !std::isfinite(inverse_mass(particle))) {
+            no_contact_snapshot_valid_ = false;
+            return false;
+        }
+        if (unchanged && !same_state(particle, no_contact_snapshot_[i]))
+            unchanged = false;
+    }
+    if (unchanged) return true;
+    no_contact_snapshot_valid_ = false;
 
     auto& proxies = proxies_scratch_;
     proxies.clear();
     proxies.reserve(particles.size());
     for (std::size_t i = 0; i < particles.size(); ++i) {
         const auto& particle = particles[i];
-        if (!particle.position.is_finite() || !particle.velocity.is_finite() ||
-            !particle.accumulated_force.is_finite() ||
-            !std::isfinite(particle.mass) || particle.mass <= 0.0 ||
-            !std::isfinite(particle.radius) || particle.radius <= 0.0)
-            return false;
-        const double inverse = inverse_mass(particle);
-        if (!std::isfinite(inverse)) return false;
         const Vector2 extent{particle.radius, particle.radius};
         const Aabb2D bounds{particle.position - extent, particle.position + extent};
         if (!is_valid(bounds)) return false;
@@ -57,6 +80,7 @@ bool ParticleCollisionPipeline2D::solve(
     pairs.clear();
     if (!broadphase_.compute_pairs(proxies, pairs, broadphase_workspace_)) {
         contacts.clear();
+        no_contact_snapshot_valid_ = false;
         return false;
     }
 
@@ -64,6 +88,7 @@ bool ParticleCollisionPipeline2D::solve(
         if (pair.first == 0 || pair.second == 0 ||
             pair.first > particles.size() || pair.second > particles.size()) {
             contacts.clear();
+            no_contact_snapshot_valid_ = false;
             return false;
         }
         auto& a = particles[static_cast<std::size_t>(pair.first - 1)];
@@ -73,6 +98,7 @@ bool ParticleCollisionPipeline2D::solve(
         const double combined_radius = a.radius + b.radius;
         if (!std::isfinite(distance) || !std::isfinite(combined_radius)) {
             contacts.clear();
+            no_contact_snapshot_valid_ = false;
             return false;
         }
         if (distance >= combined_radius) continue;
@@ -85,6 +111,7 @@ bool ParticleCollisionPipeline2D::solve(
         const double inverse_sum = inv_a + inv_b;
         if (!std::isfinite(inverse_sum)) {
             contacts.clear();
+            no_contact_snapshot_valid_ = false;
             return false;
         }
         if (inverse_sum <= 0.0) continue;
@@ -123,6 +150,7 @@ bool ParticleCollisionPipeline2D::solve(
                 const double maximum_friction = friction * normal_impulse_magnitude;
                 if (!std::isfinite(maximum_friction)) {
                     contacts.clear();
+                    no_contact_snapshot_valid_ = false;
                     return false;
                 }
                 tangent_impulse = std::clamp(
@@ -136,8 +164,13 @@ bool ParticleCollisionPipeline2D::solve(
         if (!a.position.is_finite() || !b.position.is_finite() ||
             !a.velocity.is_finite() || !b.velocity.is_finite()) {
             contacts.clear();
+            no_contact_snapshot_valid_ = false;
             return false;
         }
+    }
+    if (contacts.empty()) {
+        no_contact_snapshot_.assign(particles.begin(), particles.end());
+        no_contact_snapshot_valid_ = true;
     }
     return true;
 }
