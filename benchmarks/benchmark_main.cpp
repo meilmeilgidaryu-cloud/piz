@@ -162,19 +162,19 @@ void benchmark_dense_particle_collisions(std::size_t count) {
             particles[i].radius = radius;
         }
         if (!pipeline.solve(particles, contacts, 0.0, 0.5)) {
-            std::cerr << "Dense particle collision benchmark rejected input.\\n";
+            std::cerr << "Dense particle collision benchmark rejected input.\n";
             std::exit(6);
         }
         measured_contacts = contacts.size();
     }, 7);
 
     if (measured_contacts != actual_overlaps) {
-        std::cerr << "Dense particle contact count did not match circle geometry.\\n";
+        std::cerr << "Dense particle contact count did not match circle geometry.\n";
         std::exit(7);
     }
     std::cout << "particle_collision_dense_step," << count << ",0.00,"
               << std::fixed << std::setprecision(4) << elapsed << ','
-              << measured_contacts << ',' << actual_overlaps << '\\n';
+              << measured_contacts << ',' << actual_overlaps << '\n';
 }
 
 void benchmark_dense_collision_pipeline(std::size_t count) {
