@@ -406,11 +406,13 @@ public:
         const std::vector<Aabb2D>& initial_bounds,
         const std::vector<double>& initial_angles,
         double delta_seconds,
-        double restitution = 0.0) const {
+        double restitution = 0.0,
+        double friction = 0.5) const {
         if (bodies.size() != initial_bounds.size() ||
             bodies.size() != initial_angles.size() ||
             !std::isfinite(delta_seconds) || delta_seconds <= 0.0 ||
-            !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0)
+            !std::isfinite(restitution) || restitution < 0.0 || restitution > 1.0 ||
+            !std::isfinite(friction) || friction < 0.0)
             return false;
 
         std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
@@ -549,6 +551,38 @@ public:
                 b.velocity += impulse * inv_b;
                 a.angular_velocity -= cross(ra, impulse) * inv_i_a;
                 b.angular_velocity += cross(rb, impulse) * inv_i_b;
+
+                // Coulomb friction is solved at the same impact point. Recompute
+                // relative velocity after the normal impulse, then clamp the
+                // tangential impulse to the normal impulse's friction cone.
+                const Vector2 post_normal_relative =
+                    velocity_at_point(b, contact_point) -
+                    velocity_at_point(a, contact_point);
+                Vector2 tangent = post_normal_relative -
+                    hit_normal * (post_normal_relative.x * hit_normal.x +
+                                  post_normal_relative.y * hit_normal.y);
+                const double tangent_length = std::sqrt(tangent.length_squared());
+                if (friction > 0.0 && tangent_length > 1e-12) {
+                    tangent = tangent / tangent_length;
+                    const double ra_t = cross(ra, tangent);
+                    const double rb_t = cross(rb, tangent);
+                    const double tangent_denominator = inv_a + inv_b +
+                        ra_t * ra_t * inv_i_a + rb_t * rb_t * inv_i_b;
+                    if (tangent_denominator > 0.0) {
+                        double tangent_magnitude = -(
+                            post_normal_relative.x * tangent.x +
+                            post_normal_relative.y * tangent.y) /
+                            tangent_denominator;
+                        const double maximum_friction = friction * magnitude;
+                        tangent_magnitude = std::clamp(
+                            tangent_magnitude, -maximum_friction, maximum_friction);
+                        const Vector2 friction_impulse = tangent * tangent_magnitude;
+                        a.velocity = a.velocity - friction_impulse * inv_a;
+                        b.velocity += friction_impulse * inv_b;
+                        a.angular_velocity -= cross(ra, friction_impulse) * inv_i_a;
+                        b.angular_velocity += cross(rb, friction_impulse) * inv_i_b;
+                    }
+                }
             }
             if (!a.position.is_finite() || !b.position.is_finite() ||
                 !a.velocity.is_finite() || !b.velocity.is_finite())

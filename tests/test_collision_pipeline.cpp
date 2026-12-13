@@ -187,6 +187,29 @@ void test_collision_pipeline() {
                  light_b.mass * light_b.velocity.x - momentum_before) > 1e-8)
         throw std::runtime_error("Dynamic CCD must conserve momentum for unequal masses");
 
+    // Coulomb friction is applied during CCD at the impact point and can
+    // reduce tangential speed while generating angular response.
+    piz::RigidBody2D friction_floor;
+    friction_floor.position = {0.0, 0.0};
+    friction_floor.is_static = true;
+    piz::RigidBody2D sliding_body;
+    sliding_body.position = {0.0, 2.0};
+    sliding_body.velocity = {4.0, -4.0};
+    std::vector<piz::CollisionBody2D> friction_bodies{
+        {1, {{-5.0, -0.5}, {5.0, 0.5}}, &friction_floor, {5.0, 0.5}, 0.0},
+        {2, {{-0.5, 1.5}, {0.5, 2.5}}, &sliding_body, {0.5, 0.5}, 0.0}
+    };
+    const std::vector<piz::Aabb2D> friction_initial_bounds{
+        friction_bodies[0].bounds, friction_bodies[1].bounds};
+    const std::vector<double> friction_initial_angles{0.0, 0.0};
+    if (!pipeline.advance_time_ordered_sweeps(
+            friction_bodies, friction_initial_bounds, friction_initial_angles,
+            0.5, 0.0, 0.5) ||
+        !(sliding_body.velocity.x < 4.0) ||
+        std::abs(sliding_body.angular_velocity) < 1e-6)
+        throw std::runtime_error(
+            "CCD Coulomb friction must reduce tangential velocity and create spin");
+
     const std::vector<piz::CollisionBody2D> duplicate_ids{
         {1, {{0.0, 0.0}, {1.0, 1.0}}, &left},
         {1, {{0.5, 0.5}, {1.5, 1.5}}, &right}
