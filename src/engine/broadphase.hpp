@@ -65,7 +65,7 @@ public:
             const long double cell_count = width * height;
             if (!std::isfinite(cell_count) ||
                 cell_count > static_cast<long double>(max_cells_per_proxy_)) {
-                overflow.push_back(proxy_index)
+                overflow.push_back(proxy_index);
                 continue;
             }
             for (auto x = min_x;; ++x) {
