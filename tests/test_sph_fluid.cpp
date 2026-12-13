@@ -67,6 +67,66 @@ void test_sph_fluid() {
                  viscous_particles[1].velocity.x) > 1e-10)
         throw std::runtime_error("SPH viscosity must reduce relative velocity and conserve momentum");
 
+    // Broadphase neighbor discovery must match an independent all-pairs
+    // smoothing-length check across several cells and separated clusters.
+    piz::SphFluidSettings2D neighbor_settings;
+    neighbor_settings.smoothing_length = 1.0;
+    neighbor_settings.rest_density = 100.0;
+    neighbor_settings.pressure_stiffness = 0.0;
+    neighbor_settings.viscosity = 0.0;
+    neighbor_settings.gravity = {};
+    piz::SphFluid2D neighbor_fluid(neighbor_settings);
+    const std::vector<piz::Vector2> neighbor_positions{
+        {0.0, 0.0}, {0.4, 0.0}, {1.2, 0.0}, {3.0, 0.0}, {3.6, 0.0}};
+    std::size_t expected_neighbors = 0;
+    for (std::size_t i = 0; i < neighbor_positions.size(); ++i) {
+        piz::SphFluidParticle2D particle;
+        particle.position = neighbor_positions[i];
+        neighbor_fluid.add_particle(particle);
+        for (std::size_t j = 0; j < i; ++j) {
+            if ((neighbor_positions[i] - neighbor_positions[j]).length() <
+                neighbor_settings.smoothing_length)
+                ++expected_neighbors;
+        }
+    }
+    if (!neighbor_fluid.step(0.0001) ||
+        neighbor_fluid.last_neighbor_pair_count() != expected_neighbors ||
+        neighbor_fluid.last_candidate_pair_count() < expected_neighbors)
+        throw std::runtime_error(
+            "SPH uniform-grid neighbors must match independent all-pairs distance checks");
+
+    // Symmetric pair forces in a three-particle cluster must conserve total
+    // linear momentum with both pressure and viscosity enabled.
+    auto momentum_settings = pressure_settings;
+    momentum_settings.viscosity = 0.25;
+    piz::SphFluid2D momentum_fluid(momentum_settings);
+    const std::vector<piz::Vector2> cluster_positions{
+        {-0.3, 0.0}, {0.0, 0.25}, {0.3, 0.0}};
+    const std::vector<piz::Vector2> cluster_velocities{
+        {0.4, -0.1}, {-0.2, 0.3}, {0.1, -0.2}};
+    const std::vector<double> cluster_masses{1.0, 0.7, 1.3};
+    piz::Vector2 momentum_before{};
+    for (std::size_t i = 0; i < cluster_positions.size(); ++i) {
+        piz::SphFluidParticle2D particle;
+        particle.position = cluster_positions[i];
+        particle.velocity = cluster_velocities[i];
+        particle.mass = cluster_masses[i];
+        momentum_before += particle.velocity * particle.mass;
+        momentum_fluid.add_particle(particle);
+    }
+    if (!momentum_fluid.step(0.0001) ||
+        momentum_fluid.last_neighbor_pair_count() != 3)
+        throw std::runtime_error("SPH three-particle cluster must resolve every pair");
+    piz::Vector2 momentum_after{};
+    for (const auto& particle : momentum_fluid.particles()) {
+        momentum_after += particle.velocity * particle.mass;
+        if (!std::isfinite(particle.density) || !std::isfinite(particle.pressure))
+            throw std::runtime_error("SPH multi-particle state must remain finite");
+    }
+    if ((momentum_after - momentum_before).length() > 1e-10)
+        throw std::runtime_error(
+            "Symmetric SPH pressure and viscosity forces must conserve total momentum");
+
     // A distant pair is not a fluid neighbor and receives only external gravity.
     piz::SphFluidSettings2D gravity_settings;
     gravity_settings.smoothing_length = 0.5;

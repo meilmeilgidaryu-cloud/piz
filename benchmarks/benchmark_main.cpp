@@ -309,6 +309,15 @@ void benchmark_sph(std::size_t count) {
         initial_positions.push_back(particle.position);
     }
 
+    std::size_t actual_neighbor_pairs = 0;
+    for (std::size_t i = 0; i < initial_positions.size(); ++i) {
+        for (std::size_t j = i + 1; j < initial_positions.size(); ++j) {
+            if ((initial_positions[j] - initial_positions[i]).length() <
+                settings.smoothing_length)
+                ++actual_neighbor_pairs;
+        }
+    }
+
     const double elapsed = measure_milliseconds([&] {
         for (std::size_t i = 0; i < count; ++i) {
             auto& particle = fluid.particles()[i];
@@ -322,6 +331,11 @@ void benchmark_sph(std::size_t count) {
             std::exit(10);
         }
     }, 7);
+    if (fluid.last_neighbor_pair_count() != actual_neighbor_pairs ||
+        fluid.last_candidate_pair_count() < actual_neighbor_pairs) {
+        std::cerr << "SPH benchmark neighbor count does not match all-pairs geometry.\n";
+        std::exit(13);
+    }
     std::cout << "sph_step," << count << ",0.00," << std::fixed
               << std::setprecision(4) << elapsed << ','
               << fluid.last_candidate_pair_count() << ','
