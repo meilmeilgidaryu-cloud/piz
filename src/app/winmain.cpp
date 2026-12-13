@@ -212,7 +212,14 @@ void refresh_property_controls() {
         if (g_static_toggle_button) ShowWindow(g_static_toggle_button, SW_HIDE);
 
         if (g_wave_settings_mode) {
-            const auto& settings = g_simulation.wave_field().settings();
+            auto settings = g_simulation.wave_field().settings();
+            if (!g_simulation.wave_field().is_configured()) {
+                settings.width = 65;
+                settings.height = 49;
+                settings.cell_spacing = 0.10;
+                settings.wave_speed = 1.0;
+                settings.damping = 0.08;
+            }
             SetWindowTextW(g_mass_edit, std::to_wstring(settings.width).c_str());
             SetWindowTextW(g_velocity_x_edit, std::to_wstring(settings.height).c_str());
             SetWindowTextW(g_velocity_y_edit, std::to_wstring(settings.cell_spacing).c_str());
