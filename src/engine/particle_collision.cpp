@@ -313,6 +313,10 @@ bool ParticleCollisionPipeline2D::solve_against_rigid_bodies(
             static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()))
         return false;
 
+    // No mixed pairs can exist if either side is empty. Avoid building a
+    // redundant grid over only rigid bodies or only particles each fixed step.
+    if (particles.empty() || rigid_bodies.empty()) return true;
+
     auto& proxies = particle_rigid_proxies_scratch_;
     proxies.clear();
     proxies.reserve(particles.size() + rigid_bodies.size());

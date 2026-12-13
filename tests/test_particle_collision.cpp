@@ -237,6 +237,15 @@ void test_particle_collision() {
         throw std::runtime_error(
             "Particle-rigid pipeline must ignore rigid-rigid broadphase pairs");
 
+    piz::Particle far_particle;
+    far_particle.position = {100.0, 100.0};
+    std::vector<piz::Particle> far_particles{far_particle};
+    if (!pipeline.solve_against_rigid_bodies(
+            far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        !particle_rigid_contacts.empty())
+        throw std::runtime_error(
+            "Rigid-rigid broadphase candidates must be ignored when particles exist");
+
     // Exact coincident centers use a deterministic fallback normal.
     std::vector<piz::Particle> coincident(2);
     coincident[0].radius = 0.5;
