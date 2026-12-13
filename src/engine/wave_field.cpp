@@ -19,7 +19,9 @@ constexpr double kActivityThreshold = 1e-14;
         settings.width > kMaximumWaveNodes / settings.height ||
         !std::isfinite(settings.cell_spacing) || settings.cell_spacing <= 0.0 ||
         !std::isfinite(settings.wave_speed) || settings.wave_speed <= 0.0 ||
-        !std::isfinite(settings.damping) || settings.damping < 0.0)
+        !std::isfinite(settings.damping) || settings.damping < 0.0 ||
+        (settings.boundary_mode != WaveBoundaryMode2D::fixed_zero &&
+         settings.boundary_mode != WaveBoundaryMode2D::reflective))
         return false;
 
     const double spacing_squared = settings.cell_spacing * settings.cell_spacing;
@@ -121,7 +123,27 @@ bool WaveField2D::step(double delta_seconds) {
         }
     }
 
-    // Commit the new time level only after every interior node is finite.
+    if (settings_.boundary_mode == WaveBoundaryMode2D::reflective) {
+        // Zero-normal-gradient (Neumann) boundaries mirror the nearest
+        // interior displacement. This reflects energy rather than pinning
+        // the edge to zero as the default Dirichlet mode does.
+        for (std::size_t y = 1; y + 1 < height; ++y) {
+            const std::size_t row = y * width;
+            next_[row] = next_[row + 1];
+            next_[row + width - 1] = next_[row + width - 2];
+        }
+        for (std::size_t x = 0; x < width; ++x) {
+            next_[x] = next_[width + x];
+            next_[(height - 1) * width + x] =
+                next_[(height - 2) * width + x];
+        }
+        for (const double value : next_) {
+            if (!std::isfinite(value)) return false;
+            maximum = std::max(maximum, std::abs(value));
+        }
+    }
+
+    // Commit the new time level only after every node is finite.
     previous_.swap(current_);
     current_.swap(next_);
     maximum_absolute_displacement_ = maximum;

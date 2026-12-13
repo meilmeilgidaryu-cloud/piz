@@ -95,6 +95,48 @@ void test_wave_field() {
     if (!(damped_sum < undamped_sum))
         throw std::runtime_error("Wave damping must reduce total displacement amplitude");
 
+    // Reflective Neumann edges copy the nearest interior value once a
+    // pulse reaches the boundary, unlike the default fixed-zero mode.
+    auto reflective_settings = settings;
+    reflective_settings.width = 9;
+    reflective_settings.height = 9;
+    reflective_settings.cell_spacing = 0.1;
+    reflective_settings.wave_speed = 1.0;
+    reflective_settings.damping = 0.0;
+    reflective_settings.boundary_mode = piz::WaveBoundaryMode2D::reflective;
+    piz::WaveField2D reflective(reflective_settings);
+    if (!reflective.add_impulse(4, 4, 1.0))
+        throw std::runtime_error("Reflective wave fixture impulse must succeed");
+    for (int step = 0; step < 90; ++step) {
+        if (!reflective.step(0.01))
+            throw std::runtime_error("Reflective wave steps must remain CFL-stable");
+    }
+    double reflective_edge_maximum = 0.0;
+    for (std::size_t x = 0; x < reflective_settings.width; ++x) {
+        reflective_edge_maximum = std::max(
+            reflective_edge_maximum, std::abs(reflective.displacement_at(x, 0)));
+        reflective_edge_maximum = std::max(
+            reflective_edge_maximum,
+            std::abs(reflective.displacement_at(x, reflective_settings.height - 1)));
+    }
+    for (std::size_t y = 0; y < reflective_settings.height; ++y) {
+        reflective_edge_maximum = std::max(
+            reflective_edge_maximum, std::abs(reflective.displacement_at(0, y)));
+        reflective_edge_maximum = std::max(
+            reflective_edge_maximum,
+            std::abs(reflective.displacement_at(reflective_settings.width - 1, y)));
+    }
+    if (!(reflective_edge_maximum > 1e-8))
+        throw std::runtime_error("Reflective wave boundaries must return a non-zero pulse to the edge");
+
+    // Unknown boundary enums are rejected without mutating the configured field.
+    auto invalid_boundary_settings = reflective_settings;
+    invalid_boundary_settings.boundary_mode =
+        static_cast<piz::WaveBoundaryMode2D>(255);
+    if (reflective.configure(invalid_boundary_settings) ||
+        reflective.settings().boundary_mode != piz::WaveBoundaryMode2D::reflective)
+        throw std::runtime_error("Wave field must reject unsupported boundary modes transactionally");
+
     piz::WaveField2D disabled;
     if (!disabled.step(0.01) || disabled.is_configured() ||
         disabled.add_impulse(1, 1, 1.0))

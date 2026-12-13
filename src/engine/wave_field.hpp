@@ -5,16 +5,22 @@
 
 namespace piz {
 
+enum class WaveBoundaryMode2D {
+    fixed_zero,
+    reflective
+};
+
 struct WaveFieldSettings2D {
     std::size_t width{0};
     std::size_t height{0};
     double cell_spacing{0.1};
     double wave_speed{1.0};
     double damping{0.05};
+    WaveBoundaryMode2D boundary_mode{WaveBoundaryMode2D::fixed_zero};
 };
 
 // CPU reference solver for the damped 2D scalar wave equation using a
-// second-order finite-difference time integrator and fixed zero boundaries.
+// second-order finite-difference time integrator and selectable edge conditions.
 class WaveField2D {
 public:
     WaveField2D() = default;

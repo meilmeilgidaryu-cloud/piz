@@ -398,13 +398,15 @@ void benchmark_sph_rigid_boundaries(std::size_t count) {
               << measured_contacts << ',' << count << '\n';
 }
 
-void benchmark_wave_field(std::size_t width, std::size_t height) {
+void benchmark_wave_field(std::size_t width, std::size_t height,
+                          piz::WaveBoundaryMode2D boundary_mode) {
     piz::WaveFieldSettings2D settings;
     settings.width = width;
     settings.height = height;
     settings.cell_spacing = 0.1;
     settings.wave_speed = 1.0;
     settings.damping = 0.05;
+    settings.boundary_mode = boundary_mode;
     piz::WaveField2D wave(settings);
     if (!wave.add_impulse(width / 2, height / 2, 1.0)) {
         std::cerr << "Wave benchmark impulse was rejected.\\n";
@@ -422,7 +424,9 @@ void benchmark_wave_field(std::size_t width, std::size_t height) {
     const std::size_t active_nodes = static_cast<std::size_t>(
         std::count_if(wave.displacements().begin(), wave.displacements().end(),
                       [](double value) { return std::abs(value) > 1e-12; }));
-    std::cout << "wave_step," << wave.node_count() << ",0.10,"
+    std::cout << (boundary_mode == piz::WaveBoundaryMode2D::fixed_zero
+                      ? "wave_step_fixed," : "wave_step_reflective,")
+              << wave.node_count() << ",0.10,"
               << std::fixed << std::setprecision(4) << elapsed << ','
               << interior_nodes << ',' << active_nodes << '\\n';
 }
@@ -497,9 +501,12 @@ int main() {
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
     // Damped 2D wave grids scale by node count on the scalar CPU reference.
-    benchmark_wave_field(64U, 48U);
-    benchmark_wave_field(128U, 96U);
-    benchmark_wave_field(256U, 192U);
+    benchmark_wave_field(64U, 48U, piz::WaveBoundaryMode2D::fixed_zero);
+    benchmark_wave_field(128U, 96U, piz::WaveBoundaryMode2D::fixed_zero);
+    benchmark_wave_field(256U, 192U, piz::WaveBoundaryMode2D::fixed_zero);
+    benchmark_wave_field(64U, 48U, piz::WaveBoundaryMode2D::reflective);
+    benchmark_wave_field(128U, 96U, piz::WaveBoundaryMode2D::reflective);
+    benchmark_wave_field(256U, 192U, piz::WaveBoundaryMode2D::reflective);
     // SPH density/pressure/viscosity workloads share the same compact grid.
     for (const std::size_t count : {100U, 400U, 900U})
         benchmark_sph(count);
