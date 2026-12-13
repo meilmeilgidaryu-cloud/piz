@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(piz_engine
     src/engine/particle.cpp
     src/engine/particle_collision.cpp
+    src/engine/gravity_field.cpp
     src/engine/sph_fluid.cpp
     src/engine/wave_field.cpp
     src/engine/rigid_body.cpp
@@ -43,6 +44,7 @@ if(PIZ_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_vector2.cpp
         tests/test_particle_collision.cpp
+        tests/test_gravity_field.cpp
         tests/test_sph_fluid.cpp
         tests/test_wave_field.cpp
         tests/test_simulation.cpp

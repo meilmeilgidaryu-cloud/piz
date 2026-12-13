@@ -1,5 +1,6 @@
 #include "engine/broadphase.hpp"
 #include "engine/collision_pipeline.hpp"
+#include "engine/gravity_field.hpp"
 #include "engine/particle_collision.hpp"
 #include "engine/simulation.hpp"
 #include "engine/sph_fluid.hpp"
@@ -398,6 +399,57 @@ void benchmark_sph_rigid_boundaries(std::size_t count) {
               << measured_contacts << ',' << count << '\n';
 }
 
+void benchmark_gravity_field(std::size_t source_count,
+                             std::size_t sample_count) {
+    piz::GravityFieldSettings2D settings;
+    settings.gravitational_constant = 0.25;
+    settings.softening_length = 0.15;
+    piz::GravityField2D field(settings);
+
+    for (std::size_t i = 0; i < source_count; ++i) {
+        const double angle = 6.283185307179586 *
+            static_cast<double>(i) / static_cast<double>(source_count);
+        const double radius = 2.0 + static_cast<double>(i % 7) * 0.2;
+        const piz::GravitySource2D source{
+            {radius * std::cos(angle), radius * std::sin(angle)},
+            0.5 + static_cast<double>(i % 5) * 0.25};
+        if (!field.add_source(source)) {
+            std::cerr << "Gravity benchmark source was rejected.\n";
+            std::exit(17);
+        }
+    }
+
+    std::vector<piz::Vector2> sample_positions;
+    sample_positions.reserve(sample_count);
+    for (std::size_t i = 0; i < sample_count; ++i) {
+        sample_positions.push_back({
+            static_cast<double>(i % 101) * 0.07 - 3.5,
+            static_cast<double>(i / 101) * 0.07 - 3.5});
+    }
+
+    double checksum = 0.0;
+    const double elapsed = measure_milliseconds([&] {
+        double local_checksum = 0.0;
+        for (const auto& position : sample_positions) {
+            piz::Vector2 acceleration{};
+            if (!field.acceleration_at(position, acceleration)) {
+                std::cerr << "Gravity benchmark sample was rejected.\n";
+                std::exit(18);
+            }
+            local_checksum += acceleration.x * 0.61803398875 +
+                              acceleration.y * 0.38196601125;
+        }
+        checksum = local_checksum;
+    }, 7);
+    if (!std::isfinite(checksum)) {
+        std::cerr << "Gravity benchmark checksum is not finite.\n";
+        std::exit(19);
+    }
+    std::cout << "gravity_sample," << source_count << ",0.15,"
+              << std::fixed << std::setprecision(4) << elapsed << ','
+              << sample_count << ',' << std::setprecision(6) << checksum << '\n';
+}
+
 void benchmark_wave_field(std::size_t width, std::size_t height,
                           piz::WaveBoundaryMode2D boundary_mode) {
     piz::WaveFieldSettings2D settings;
@@ -500,6 +552,11 @@ int main() {
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
+    // Softened point-mass gravity samples scale with source and query counts.
+    benchmark_gravity_field(1U, 4096U);
+    benchmark_gravity_field(8U, 4096U);
+    benchmark_gravity_field(32U, 4096U);
+    benchmark_gravity_field(128U, 4096U);
     // Damped 2D wave grids scale by node count on the scalar CPU reference.
     benchmark_wave_field(64U, 48U, piz::WaveBoundaryMode2D::fixed_zero);
     benchmark_wave_field(128U, 96U, piz::WaveBoundaryMode2D::fixed_zero);
