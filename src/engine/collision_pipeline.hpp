@@ -429,7 +429,8 @@ public:
             !std::isfinite(friction) || friction < 0.0)
             return false;
 
-        std::vector<std::pair<std::uint32_t, std::size_t>> by_id;
+        auto& by_id = scheduler_by_id_scratch_;
+        by_id.clear();
         by_id.reserve(bodies.size());
         for (std::size_t i = 0; i < bodies.size(); ++i) {
             if (bodies[i].body == nullptr || !is_valid(initial_bounds[i]) ||
@@ -648,6 +649,7 @@ private:
     mutable std::vector<BroadphasePair2D> detect_pairs_scratch_;
     mutable std::vector<std::pair<std::uint32_t, RigidBody2D*>> solve_by_id_scratch_;
     mutable std::vector<ContactSolveState> solve_states_scratch_;
+    mutable std::vector<std::pair<std::uint32_t, std::size_t>> scheduler_by_id_scratch_;
     mutable std::vector<BroadphaseProxy2D> scheduler_proxies_scratch_;
     mutable std::vector<BroadphasePair2D> scheduler_pairs_scratch_;
 };
