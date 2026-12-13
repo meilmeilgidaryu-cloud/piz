@@ -1,8 +1,10 @@
 #include "engine/broadphase.hpp"
+#include "engine/collision_pipeline.hpp"
 #include "engine/simulation.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -116,6 +118,65 @@ void benchmark_rigid_bodies(std::size_t count) {
               << simulation.collision_contacts().size() << ','
               << simulation.collision_contacts().size() << '\n';
 }
+
+void benchmark_dense_collision_pipeline(std::size_t count) {
+    const std::size_t side = static_cast<std::size_t>(
+        std::ceil(std::sqrt(static_cast<double>(count))));
+    const piz::Vector2 half{0.30, 0.30};
+    const double spacing = 0.45;
+
+    std::vector<piz::RigidBody2D> rigid_bodies(count);
+    std::vector<piz::CollisionBody2D> collision_bodies;
+    std::vector<piz::Vector2> initial_positions;
+    std::vector<piz::BroadphaseProxy2D> initial_proxies;
+    collision_bodies.reserve(count);
+    initial_positions.reserve(count);
+    initial_proxies.reserve(count);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        auto& body = rigid_bodies[i];
+        body.position = {static_cast<double>(i % side) * spacing,
+                         static_cast<double>(i / side) * spacing};
+        body.mass = 1.0;
+        body.moment_of_inertia = 1.0;
+        const piz::Aabb2D bounds{body.position - half, body.position + half};
+        initial_positions.push_back(body.position);
+        initial_proxies.push_back({static_cast<std::uint32_t>(i + 1), bounds});
+        collision_bodies.push_back({
+            static_cast<std::uint32_t>(i + 1), bounds, &body, {}, 0.0});
+    }
+
+    piz::CollisionPipeline2D pipeline(0.5);
+    std::vector<piz::CollisionContact2D> contacts;
+    std::size_t measured_contacts = 0;
+    const double elapsed = measure_milliseconds([&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& body = rigid_bodies[i];
+            body.position = initial_positions[i];
+            body.velocity = {};
+            body.angle_radians = 0.0;
+            body.angular_velocity = 0.0;
+            collision_bodies[i].bounds = {
+                body.position - half, body.position + half};
+            collision_bodies[i].angle_radians = 0.0;
+        }
+        if (!pipeline.step(collision_bodies, contacts, 6, 0.0, 0.5)) {
+            std::cerr << "Dense collision pipeline rejected benchmark input.\n";
+            std::exit(4);
+        }
+        measured_contacts = contacts.size();
+    }, 7);
+
+    const std::size_t actual_overlaps = count_actual_overlaps(initial_proxies);
+    if (measured_contacts != actual_overlaps) {
+        std::cerr << "Dense collision benchmark contact count did not match its geometry.\n";
+        std::exit(5);
+    }
+    std::cout << "collision_pipeline_dense_step," << count << ",0.00,"
+              << std::fixed << std::setprecision(4) << elapsed << ','
+              << measured_contacts << ',' << actual_overlaps << '\n';
+}
+
 } // namespace
 
 int main() {
@@ -127,6 +188,8 @@ int main() {
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
+    // This scene contains actual overlapping AABBs and exercises narrowphase plus impulse solving.
+    benchmark_dense_collision_pipeline(100U);
     // Sweep cell sizes on identical 1,000-proxy geometry to quantify the
     // candidate-count versus grid-entry/sort-cost trade-off.
     for (const double cell_size : {0.10, 0.20, 0.40, 0.80, 2.00})
