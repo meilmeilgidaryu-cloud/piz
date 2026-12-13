@@ -209,17 +209,17 @@ void benchmark_sparse_particle_rigid_collisions(std::size_t count) {
             particles[i].radius = radius;
         }
         if (!pipeline.solve_against_rigid_bodies(particles, shapes, contacts)) {
-            std::cerr << "Sparse particle-rigid benchmark rejected input.\\n";
+            std::cerr << "Sparse particle-rigid benchmark rejected input.\n";
             std::exit(11);
         }
         measured_contacts = contacts.size();
     }, 31);
     if (!contacts.empty() || measured_contacts != 0) {
-        std::cerr << "Sparse particle-rigid benchmark unexpectedly detected contacts.\\n";
+        std::cerr << "Sparse particle-rigid benchmark unexpectedly detected contacts.\n";
         std::exit(12);
     }
     std::cout << "particle_rigid_sparse_step," << count << ",0.00,"
-              << std::fixed << std::setprecision(4) << elapsed << ",0,0\\n";
+              << std::fixed << std::setprecision(4) << elapsed << ",0,0\n";
 }
 
 void benchmark_dense_particle_rigid_collisions(std::size_t count) {

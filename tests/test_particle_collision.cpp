@@ -246,13 +246,26 @@ void test_particle_collision() {
         !particle_rigid_contacts.empty())
         throw std::runtime_error(
             "Rigid-rigid broadphase candidates must be ignored when particles exist");
-    // A second identical contact-free call must be safely reusable. Changing
-    // only the particle transform must invalidate the cache and discover both
-    // actual particle-to-OBB contacts, not only the rigid-rigid candidate.
+    // A second identical contact-free call must be safely reusable.
     if (!pipeline.solve_against_rigid_bodies(
             far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
         !particle_rigid_contacts.empty())
         throw std::runtime_error("Unchanged contact-free mixed scene must remain contact-free");
+
+    // Moving only a rigid body must invalidate the snapshot and expose its
+    // new particle overlap while the particle transform remains unchanged.
+    overlap_b.position = {100.0, 100.0};
+    if (!pipeline.solve_against_rigid_bodies(
+            far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        particle_rigid_contacts.size() != 1)
+        throw std::runtime_error(
+            "Rigid-body transform changes must invalidate the mixed no-contact cache");
+    overlap_b.position = {0.2, 0.0};
+    if (!pipeline.solve_against_rigid_bodies(
+            far_particles, overlapping_rigid_shapes, particle_rigid_contacts) ||
+        !particle_rigid_contacts.empty())
+        throw std::runtime_error("Restored contact-free mixed scene must remain contact-free");
+
     far_particles[0].position = {0.0, 0.8};
     far_particles[0].radius = 0.5;
     if (!pipeline.solve_against_rigid_bodies(
