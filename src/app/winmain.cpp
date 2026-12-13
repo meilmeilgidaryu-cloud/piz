@@ -56,6 +56,7 @@ std::array<double, kStepHistorySize> g_step_time_history{};
 std::size_t g_step_time_count = 0;
 std::size_t g_step_time_write = 0;
 double g_last_step_time_ms = 0.0;
+std::array<HFONT, 64> g_font_cache{};
 
 RECT simulation_viewport(HWND window) {
     RECT client{};
@@ -167,20 +168,38 @@ void layout_controls(HWND window) {
         MoveWindow(g_static_toggle_button, x + ui_scale(104), ui_scale(705), ui_scale(100), ui_scale(30), TRUE);
 }
 
+HFONT cached_font(int size, bool bold) {
+    const int bounded_size = std::clamp(size, 1, 31);
+    const std::size_t index = static_cast<std::size_t>(
+        bounded_size * 2 + (bold ? 1 : 0));
+    if (!g_font_cache[index]) {
+        LOGFONTW font{};
+        font.lfHeight = -ui_scale(bounded_size);
+        font.lfWeight = bold ? FW_BOLD : FW_NORMAL;
+        font.lfQuality = CLEARTYPE_QUALITY;
+        wcscpy_s(font.lfFaceName, L"Segoe UI");
+        g_font_cache[index] = CreateFontIndirectW(&font);
+    }
+    return g_font_cache[index] ? g_font_cache[index] :
+        static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+}
+
+void clear_font_cache() noexcept {
+    for (auto& font : g_font_cache) {
+        if (font) {
+            DeleteObject(font);
+            font = nullptr;
+        }
+    }
+}
+
 void draw_text(HDC dc, int x, int y, const std::wstring& value,
                COLORREF color, int size = 16, bool bold = false) {
-    LOGFONTW font{};
-    font.lfHeight = -ui_scale(size);
-    font.lfWeight = bold ? FW_BOLD : FW_NORMAL;
-    font.lfQuality = CLEARTYPE_QUALITY;
-    wcscpy_s(font.lfFaceName, L"Segoe UI");
-    HFONT handle = CreateFontIndirectW(&font);
-    HGDIOBJ previous = SelectObject(dc, handle);
+    HGDIOBJ previous = SelectObject(dc, cached_font(size, bold));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, color);
     TextOutW(dc, x, y, value.c_str(), static_cast<int>(value.size()));
     SelectObject(dc, previous);
-    DeleteObject(handle);
 }
 
 void fill_rect(HDC dc, const RECT& rect, COLORREF color) {
@@ -202,9 +221,9 @@ void paint_performance_overlay(HDC dc, const RECT& viewport) {
     DeleteObject(border);
 
     draw_text(dc, card.left + ui_scale(12), card.top + ui_scale(7),
-              L"CPU STEP TIME", RGB(145, 177, 211), 10, true);
+              L"CPU UPDATE TIME", RGB(145, 177, 211), 10, true);
 
-    double peak_ms = 0.1;
+    double peak_ms = 0.0;
     for (std::size_t i = 0; i < g_step_time_count; ++i) {
         const std::size_t index =
             (g_step_time_write + kStepHistorySize - g_step_time_count + i) %
@@ -214,6 +233,7 @@ void paint_performance_overlay(HDC dc, const RECT& viewport) {
     wchar_t summary[96]{};
     swprintf_s(summary, L"LAST %.3f ms   PEAK %.3f ms",
                g_last_step_time_ms, peak_ms);
+    const double graph_scale_ms = std::max(peak_ms, 0.01);
     draw_text(dc, card.left + ui_scale(12), card.top + ui_scale(23),
               std::wstring(summary), RGB(226, 235, 247), 9, true);
 
@@ -238,7 +258,7 @@ void paint_performance_overlay(HDC dc, const RECT& viewport) {
                 (g_step_time_write + kStepHistorySize - g_step_time_count + i) %
                 kStepHistorySize;
             const double normalized = std::clamp(
-                g_step_time_history[index] / peak_ms, 0.0, 1.0);
+                g_step_time_history[index] / graph_scale_ms, 0.0, 1.0);
             const int x = plot.left + static_cast<int>(
                 i * static_cast<std::size_t>(plot_width) /
                 (g_step_time_count - 1));
@@ -305,7 +325,6 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     DeleteObject(border);
     draw_text(dc, viewport.left + 20, viewport.top + 16,
               L"SIMULATION VIEW  |  WHEEL: ZOOM  MIDDLE DRAG: PAN", RGB(155, 178, 207), 12, true);
-    paint_performance_overlay(dc, viewport);
 
     double origin_x = 0.0, origin_y = 0.0;
     camera_screen_origin(viewport, origin_x, origin_y);
@@ -426,6 +445,7 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     draw_text(dc, viewport.left + 20, viewport.bottom - 30,
               L"Gravity: (0, -9.80665 m/s^2)    |    Space: Play / Pause",
               RGB(112, 135, 163), 11);
+    paint_performance_overlay(dc, viewport);
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -477,6 +497,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
     case WM_DPICHANGED: {
+        clear_font_cache();
         g_dpi = HIWORD(wparam);
         const auto* suggested = reinterpret_cast<const RECT*>(lparam);
         SetWindowPos(window, nullptr, suggested->left, suggested->top,
@@ -672,6 +693,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     }
     case WM_DESTROY:
         KillTimer(window, kTimerId);
+        clear_font_cache();
         PostQuitMessage(0);
         return 0;
     default:
