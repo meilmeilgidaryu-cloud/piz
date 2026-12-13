@@ -95,6 +95,43 @@ void test_sph_fluid() {
         throw std::runtime_error(
             "SPH uniform-grid neighbors must match independent all-pairs distance checks");
 
+    // Deterministic randomized neighbor-completeness test across negative
+    // coordinates, separated clusters and multiple grid-cell boundaries.
+    auto randomized_settings = neighbor_settings;
+    randomized_settings.smoothing_length = 0.65;
+    piz::SphFluid2D randomized_fluid(randomized_settings);
+    std::uint32_t random_state = 0xD1B54A35U;
+    const auto next_random = [&random_state]() {
+        random_state = random_state * 1664525U + 1013904223U;
+        return random_state;
+    };
+    std::vector<piz::Vector2> randomized_positions;
+    randomized_positions.reserve(180);
+    for (std::size_t i = 0; i < 180; ++i) {
+        const double x = static_cast<double>(next_random() % 8000U) / 100.0 - 40.0;
+        const double y = static_cast<double>(next_random() % 8000U) / 100.0 - 40.0;
+        const piz::Vector2 position{x, y};
+        randomized_positions.push_back(position);
+        piz::SphFluidParticle2D particle;
+        particle.position = position;
+        particle.mass = 0.5 + static_cast<double>(next_random() % 100U) / 100.0;
+        randomized_fluid.add_particle(particle);
+    }
+    std::size_t randomized_expected_neighbors = 0;
+    for (std::size_t i = 0; i < randomized_positions.size(); ++i) {
+        for (std::size_t j = i + 1; j < randomized_positions.size(); ++j) {
+            if ((randomized_positions[j] - randomized_positions[i]).length() <
+                randomized_settings.smoothing_length)
+                ++randomized_expected_neighbors;
+        }
+    }
+    if (!randomized_fluid.step(1e-5) ||
+        randomized_fluid.last_neighbor_pair_count() != randomized_expected_neighbors ||
+        randomized_fluid.last_candidate_pair_count() <
+            randomized_expected_neighbors)
+        throw std::runtime_error(
+            "SPH randomized grid neighbors must match independent all-pairs distances");
+
     // Symmetric pair forces in a three-particle cluster must conserve total
     // linear momentum with both pressure and viscosity enabled.
     auto momentum_settings = pressure_settings;
