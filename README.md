@@ -22,6 +22,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 - Play/Pause, single simulation step, reset, add particles, add rigid body and add a 100-particle SPH fluid cluster
 - Open **SPH settings** in the sidebar to edit smoothing length, boundary radius, rest density, pressure stiffness and viscosity at runtime
 - Click **Wave pulse** or press P to excite the wave center; Shift-click inside the wave grid to excite a local point; press B to toggle fixed-zero and reflective boundaries without clearing the active wave
+- Open **Wave settings** to edit grid width/height, cell spacing, wave speed and damping
 - Left-click a rigid body to select it; selected body is outlined
 - Mouse wheel zooms around the cursor; middle mouse drag pans the scene
 - `S` toggles static/dynamic on the selected body

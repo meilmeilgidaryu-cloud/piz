@@ -34,6 +34,7 @@ constexpr int kSphSettingsButton = 1012;
 constexpr int kSphPressureEdit = 1013;
 constexpr int kSphViscosityEdit = 1014;
 constexpr int kWavePulseButton = 1015;
+constexpr int kWaveSettingsButton = 1016;
 
 piz::Simulation g_simulation;
 bool g_running = true;
@@ -52,7 +53,9 @@ HWND g_sph_settings_button = nullptr;
 HWND g_sph_pressure_edit = nullptr;
 HWND g_sph_viscosity_edit = nullptr;
 HWND g_wave_pulse_button = nullptr;
+HWND g_wave_settings_button = nullptr;
 bool g_sph_settings_mode = false;
+bool g_wave_settings_mode = false;
 std::size_t g_body_serial = 0;
 int g_selected_body = -1;
 UINT g_dpi = 96;
@@ -196,24 +199,39 @@ void refresh_property_controls() {
     if (g_sph_settings_button)
         SetWindowTextW(g_sph_settings_button,
                        g_sph_settings_mode ? L"Body properties" : L"SPH settings");
+    if (g_wave_settings_button)
+        SetWindowTextW(g_wave_settings_button,
+                       g_wave_settings_mode ? L"Body properties" : L"Wave settings");
 
-    if (g_sph_settings_mode) {
+    if (g_sph_settings_mode || g_wave_settings_mode) {
         for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
                              g_sph_pressure_edit, g_sph_viscosity_edit,
                              g_apply_properties_button}) {
             if (control) ShowWindow(control, SW_SHOW);
         }
         if (g_static_toggle_button) ShowWindow(g_static_toggle_button, SW_HIDE);
-        const auto& settings = g_simulation.sph_fluid().settings();
-        SetWindowTextW(g_mass_edit, std::to_wstring(settings.smoothing_length).c_str());
-        SetWindowTextW(g_velocity_x_edit,
-                       std::to_wstring(settings.boundary_particle_radius).c_str());
-        SetWindowTextW(g_velocity_y_edit, std::to_wstring(settings.rest_density).c_str());
-        SetWindowTextW(g_sph_pressure_edit,
-                       std::to_wstring(settings.pressure_stiffness).c_str());
-        SetWindowTextW(g_sph_viscosity_edit, std::to_wstring(settings.viscosity).c_str());
-        if (g_apply_properties_button)
-            SetWindowTextW(g_apply_properties_button, L"Apply SPH");
+
+        if (g_wave_settings_mode) {
+            const auto& settings = g_simulation.wave_field().settings();
+            SetWindowTextW(g_mass_edit, std::to_wstring(settings.width).c_str());
+            SetWindowTextW(g_velocity_x_edit, std::to_wstring(settings.height).c_str());
+            SetWindowTextW(g_velocity_y_edit, std::to_wstring(settings.cell_spacing).c_str());
+            SetWindowTextW(g_sph_pressure_edit, std::to_wstring(settings.wave_speed).c_str());
+            SetWindowTextW(g_sph_viscosity_edit, std::to_wstring(settings.damping).c_str());
+            if (g_apply_properties_button)
+                SetWindowTextW(g_apply_properties_button, L"Apply wave");
+        } else {
+            const auto& settings = g_simulation.sph_fluid().settings();
+            SetWindowTextW(g_mass_edit, std::to_wstring(settings.smoothing_length).c_str());
+            SetWindowTextW(g_velocity_x_edit,
+                           std::to_wstring(settings.boundary_particle_radius).c_str());
+            SetWindowTextW(g_velocity_y_edit, std::to_wstring(settings.rest_density).c_str());
+            SetWindowTextW(g_sph_pressure_edit,
+                           std::to_wstring(settings.pressure_stiffness).c_str());
+            SetWindowTextW(g_sph_viscosity_edit, std::to_wstring(settings.viscosity).c_str());
+            if (g_apply_properties_button)
+                SetWindowTextW(g_apply_properties_button, L"Apply SPH");
+        }
         return;
     }
 
@@ -235,7 +253,6 @@ void refresh_property_controls() {
     SetWindowTextW(g_velocity_y_edit, std::to_wstring(body.velocity.y).c_str());
     SetWindowTextW(g_static_toggle_button, body.is_static ? L"Make dynamic" : L"Make static");
 }
-
 bool read_finite_edit(HWND control, double& value) {
     wchar_t buffer[128]{};
     GetWindowTextW(control, buffer, 128);
@@ -284,6 +301,9 @@ void layout_controls(HWND window) {
     if (g_sph_settings_button)
         MoveWindow(g_sph_settings_button, x + ui_scale(108), ui_scale(608),
                    ui_scale(96), ui_scale(27), TRUE);
+    if (g_wave_settings_button)
+        MoveWindow(g_wave_settings_button, x, ui_scale(608),
+                   ui_scale(96), ui_scale(27), TRUE);
     const int second_row_y = ui_scale(705);
     if (g_sph_pressure_edit)
         MoveWindow(g_sph_pressure_edit, x, second_row_y,
@@ -292,7 +312,8 @@ void layout_controls(HWND window) {
         MoveWindow(g_sph_viscosity_edit, x + ui_scale(70), second_row_y,
                    field_width, field_height, TRUE);
     if (g_apply_properties_button) {
-        const int apply_y = g_sph_settings_mode ? ui_scale(740) : ui_scale(705);
+        const int apply_y = (g_sph_settings_mode || g_wave_settings_mode)
+            ? ui_scale(740) : ui_scale(705);
         MoveWindow(g_apply_properties_button, x, apply_y,
                    ui_scale(96), ui_scale(30), TRUE);
     }
@@ -474,13 +495,19 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
               std::to_wstring(g_simulation.dropped_time_seconds()) + L" s",
               RGB(235, 241, 250), 11, true);
     draw_text(dc, 24, 616,
-              g_sph_settings_mode ? L"SPH PARAMETERS" : L"BODY PROPERTIES",
+              g_wave_settings_mode ? L"WAVE PARAMETERS" :
+              (g_sph_settings_mode ? L"SPH PARAMETERS" : L"BODY PROPERTIES"),
               RGB(128, 157, 190), 11, true);
-    if (g_sph_settings_mode) {
-        draw_text(dc, 24, 635, L"Runtime fluid configuration", RGB(235, 241, 250), 10, true);
-        draw_text(dc, 24, 650, L"SMOOTH H", RGB(128, 157, 190), 8, true);
-        draw_text(dc, 94, 650, L"BOUNDARY R", RGB(128, 157, 190), 8, true);
-        draw_text(dc, 164, 650, L"REST DENS", RGB(128, 157, 190), 8, true);
+    if (g_wave_settings_mode) {
+        draw_text(dc, 24, 635, L"GRID WIDTH", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 94, 635, L"GRID HEIGHT", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 164, 635, L"CELL SIZE", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 24, 688, L"WAVE SPEED", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 94, 688, L"DAMPING", RGB(128, 157, 190), 8, true);
+    } else if (g_sph_settings_mode) {
+        draw_text(dc, 24, 635, L"SMOOTH H", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 94, 635, L"BOUNDARY R", RGB(128, 157, 190), 8, true);
+        draw_text(dc, 164, 635, L"REST DENS", RGB(128, 157, 190), 8, true);
         draw_text(dc, 24, 688, L"PRESSURE K", RGB(128, 157, 190), 8, true);
         draw_text(dc, 94, 688, L"VISCOSITY", RGB(128, 157, 190), 8, true);
     } else {
@@ -816,6 +843,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g_sph_settings_button = CreateWindowExW(0, L"BUTTON", L"SPH settings",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
             window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphSettingsButton)), nullptr, nullptr);
+        g_wave_settings_button = CreateWindowExW(0, L"BUTTON", L"Wave settings",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0,
+            window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWaveSettingsButton)), nullptr, nullptr);
         g_sph_pressure_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
             WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | ES_RIGHT,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphPressureEdit)), nullptr, nullptr);
@@ -824,7 +854,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSphViscosityEdit)), nullptr, nullptr);
         for (HWND control : {g_start_button, g_step_button, g_reset_button, g_spawn_button,
                              g_add_body_button, g_add_fluid_button, g_sph_settings_button,
-                             g_wave_pulse_button,
+                             g_wave_settings_button, g_wave_pulse_button,
                              g_apply_properties_button, g_static_toggle_button})
             set_button_font(control);
         for (HWND control : {g_mass_edit, g_velocity_x_edit, g_velocity_y_edit,
@@ -886,9 +916,51 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case kSphSettingsButton:
             g_sph_settings_mode = !g_sph_settings_mode;
+            g_wave_settings_mode = false;
+            refresh_property_controls();
+            break;
+        case kWaveSettingsButton:
+            g_wave_settings_mode = !g_wave_settings_mode;
+            g_sph_settings_mode = false;
             refresh_property_controls();
             break;
         case kApplyPropertiesButton: {
+            if (g_wave_settings_mode) {
+                double width_value = 0.0;
+                double height_value = 0.0;
+                double cell_spacing = 0.0;
+                double wave_speed = 0.0;
+                double damping = 0.0;
+                if (read_finite_edit(g_mass_edit, width_value) &&
+                    read_finite_edit(g_velocity_x_edit, height_value) &&
+                    read_finite_edit(g_velocity_y_edit, cell_spacing) &&
+                    read_finite_edit(g_sph_pressure_edit, wave_speed) &&
+                    read_finite_edit(g_sph_viscosity_edit, damping) &&
+                    std::floor(width_value) == width_value &&
+                    std::floor(height_value) == height_value &&
+                    width_value >= 3.0 && width_value <= 1024.0 &&
+                    height_value >= 3.0 && height_value <= 1024.0 &&
+                    width_value * height_value <= 1048576.0) {
+                    auto settings = g_simulation.wave_field().settings();
+                    settings.width = static_cast<std::size_t>(width_value);
+                    settings.height = static_cast<std::size_t>(height_value);
+                    settings.cell_spacing = cell_spacing;
+                    settings.wave_speed = wave_speed;
+                    settings.damping = damping;
+                    if (g_simulation.wave_field().configure(settings)) {
+                        refresh_property_controls();
+                    } else {
+                        MessageBoxW(window,
+                            L"Wave grid must be at least 3x3 (maximum 1,048,576 nodes), cell spacing and speed must be positive, and damping must be non-negative. Reconfiguring clears the active wave.",
+                            L"Invalid wave settings", MB_OK | MB_ICONWARNING);
+                    }
+                } else {
+                    MessageBoxW(window,
+                        L"Enter integer grid dimensions and finite values for cell spacing, wave speed and damping.",
+                        L"Invalid wave settings", MB_OK | MB_ICONWARNING);
+                }
+                break;
+            }
             if (g_sph_settings_mode) {
                 double smoothing_length = 0.0;
                 double boundary_radius = 0.0;
@@ -939,7 +1011,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         }
         case kStaticToggleButton:
-            if (g_sph_settings_mode) break;
+            if (g_sph_settings_mode || g_wave_settings_mode) break;
             if (g_selected_body >= 0 &&
                 static_cast<std::size_t>(g_selected_body) < g_simulation.rigid_bodies().size()) {
                 auto& body = g_simulation.rigid_bodies()[static_cast<std::size_t>(g_selected_body)];
