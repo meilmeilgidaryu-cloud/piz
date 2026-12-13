@@ -345,6 +345,10 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
     swprintf_s(density_text, L"%.3f", average_density);
     draw_text(dc, 112, 528, L"AVG DENSITY", RGB(128, 157, 190), 9, true);
     draw_text(dc, 112, 543, density_text, RGB(235, 241, 250), 10, true);
+    draw_text(dc, 112, 562, L"SPH WALL CONTACTS", RGB(128, 157, 190), 8, true);
+    draw_text(dc, 112, 576,
+              std::to_wstring(g_simulation.sph_fluid().boundary_contacts().size()),
+              RGB(255, 205, 105), 10, true);
     draw_text(dc, 24, 500, L"SIMULATED TIME", RGB(128, 157, 190), 11);
     draw_text(dc, 24, 518, std::to_wstring(g_simulation.simulated_time()) + L" s",
               RGB(235, 241, 250), 14, true);
@@ -444,6 +448,21 @@ void paint_workbench(HDC dc, const RECT& area, HWND window) {
         DeleteObject(fluid_pens[i]);
         DeleteObject(fluid_brushes[i]);
     }
+
+    // Gold contact rings distinguish SPH-to-rigid boundary impacts.
+    HPEN fluid_contact_pen = CreatePen(PS_SOLID, 2, RGB(255, 205, 105));
+    HGDIOBJ old_fluid_contact_pen = SelectObject(dc, fluid_contact_pen);
+    for (const auto& contact : g_simulation.sph_fluid().boundary_contacts()) {
+        const int x = center_x + static_cast<int>(contact.point.x * scale);
+        const int y = center_y - static_cast<int>(contact.point.y * scale);
+        const int nx = x + static_cast<int>(contact.normal.x * 0.30 * scale);
+        const int ny = y - static_cast<int>(contact.normal.y * 0.30 * scale);
+        Ellipse(dc, x - 5, y - 5, x + 5, y + 5);
+        MoveToEx(dc, x, y, nullptr);
+        LineTo(dc, nx, ny);
+    }
+    SelectObject(dc, old_fluid_contact_pen);
+    DeleteObject(fluid_contact_pen);
 
     HBRUSH particle_brush = CreateSolidBrush(RGB(70, 174, 255));
     HBRUSH old_brush = static_cast<HBRUSH>(SelectObject(dc, particle_brush));

@@ -87,6 +87,22 @@ void test_simulation() {
         !fluid_world.last_fluid_step_succeeded())
         throw std::runtime_error("Simulation clear must reset the SPH subsystem");
 
+    // The fixed-step world also resolves SPH particles against its static OBB floor.
+    piz::Simulation fluid_boundary_world;
+    piz::RigidBody2D fluid_floor;
+    fluid_floor.is_static = true;
+    fluid_boundary_world.add_rigid_body(fluid_floor, {5.0, 0.5});
+    piz::SphFluidParticle2D falling_fluid_particle;
+    falling_fluid_particle.position = {0.0, 0.55};
+    falling_fluid_particle.velocity = {0.0, -1.0};
+    fluid_boundary_world.sph_fluid().add_particle(falling_fluid_particle);
+    fluid_boundary_world.step();
+    if (!fluid_boundary_world.last_fluid_step_succeeded() ||
+        fluid_boundary_world.sph_fluid().boundary_contacts().size() != 1 ||
+        !(fluid_boundary_world.sph_fluid().particles()[0].position.y > 0.55))
+        throw std::runtime_error(
+            "Simulation must resolve SPH particles against rigid-body boundaries");
+
     piz::Simulation bounded;
     bounded.advance(1.0);
     if (bounded.total_steps() != bounded.settings().max_substeps)

@@ -187,6 +187,15 @@ void Simulation::step() {
 
     last_collision_step_succeeded_ =
         last_collision_step_succeeded_ && last_particle_collision_step_succeeded_;
+
+    last_fluid_step_succeeded_ = sph_fluid_.step(settings_.fixed_time_step);
+    if (last_fluid_step_succeeded_ && last_collision_step_succeeded_) {
+        last_fluid_step_succeeded_ = sph_fluid_.resolve_rigid_boundaries(
+            collision_bodies, settings_.restitution, settings_.friction);
+    } else if (!last_collision_step_succeeded_ &&
+               !sph_fluid_.particles().empty() && !rigid_bodies_.empty()) {
+        last_fluid_step_succeeded_ = false;
+    }
     simulated_time_ += settings_.fixed_time_step;
     ++total_steps_;
 }

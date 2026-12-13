@@ -342,6 +342,61 @@ void benchmark_sph(std::size_t count) {
               << fluid.last_neighbor_pair_count() << '\n';
 }
 
+void benchmark_sph_rigid_boundaries(std::size_t count) {
+    piz::SphFluidSettings2D settings;
+    settings.smoothing_length = 0.5;
+    settings.rest_density = 100.0;
+    settings.pressure_stiffness = 0.0;
+    settings.viscosity = 0.0;
+    settings.gravity = {};
+    piz::SphFluid2D fluid(settings);
+
+    constexpr double spacing = 0.8;
+    const double half_width =
+        static_cast<double>(count) * spacing * 0.5 + 1.0;
+    piz::RigidBody2D floor;
+    floor.is_static = true;
+    const piz::Vector2 half{half_width, 0.5};
+    const piz::Aabb2D bounds{floor.position - half, floor.position + half};
+    const std::vector<piz::CollisionBody2D> shapes{
+        {1, bounds, &floor, half, 0.0}};
+
+    std::vector<piz::Vector2> initial_positions;
+    initial_positions.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        piz::SphFluidParticle2D particle;
+        particle.position = {
+            (static_cast<double>(i) - (static_cast<double>(count) - 1.0) * 0.5) *
+                spacing,
+            0.55};
+        particle.mass = 0.05;
+        fluid.add_particle(particle);
+        initial_positions.push_back(particle.position);
+    }
+
+    std::size_t measured_contacts = 0;
+    const double elapsed = measure_milliseconds([&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            fluid.particles()[i].position = initial_positions[i];
+            fluid.particles()[i].velocity = {0.0, -1.0};
+        }
+        if (!fluid.step(0.0001) ||
+            !fluid.resolve_rigid_boundaries(shapes, 0.0, 0.0)) {
+            std::cerr << "SPH rigid-boundary benchmark rejected input.\n";
+            std::exit(13);
+        }
+        measured_contacts = fluid.boundary_contacts().size();
+    }, 7);
+
+    if (measured_contacts != count) {
+        std::cerr << "SPH rigid-boundary benchmark contact count mismatch.\n";
+        std::exit(14);
+    }
+    std::cout << "sph_rigid_boundary_step," << count << ",0.00,"
+              << std::fixed << std::setprecision(4) << elapsed << ','
+              << measured_contacts << ',' << count << '\n';
+}
+
 void benchmark_dense_collision_pipeline(std::size_t count) {
     const std::size_t side = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<double>(count))));
@@ -414,6 +469,9 @@ int main() {
     // SPH density/pressure/viscosity workloads share the same compact grid.
     for (const std::size_t count : {100U, 400U, 900U})
         benchmark_sph(count);
+    // SPH particles also collide with OBB boundaries in the fixed-step path.
+    for (const std::size_t count : {100U, 400U, 900U})
+        benchmark_sph_rigid_boundaries(count);
     // Measure increasing dense workloads with real contacts, not merely
     // broadphase false positives. Contact counts are checked against geometry.
     for (const std::size_t count : {100U, 400U, 900U})
