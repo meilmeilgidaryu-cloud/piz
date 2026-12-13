@@ -2,6 +2,7 @@
 #include "engine/collision_pipeline.hpp"
 #include "engine/particle_collision.hpp"
 #include "engine/simulation.hpp"
+#include "engine/sph_fluid.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -238,6 +239,51 @@ void benchmark_dense_particle_rigid_collisions(std::size_t count) {
               << measured_contacts << ',' << actual_overlaps << '\n';
 }
 
+void benchmark_sph(std::size_t count) {
+    piz::SphFluidSettings2D settings;
+    settings.smoothing_length = 0.5;
+    settings.rest_density = 0.1;
+    settings.pressure_stiffness = 1.0;
+    settings.viscosity = 0.02;
+    settings.gravity = {};
+
+    piz::SphFluid2D fluid(settings);
+    const std::size_t side = static_cast<std::size_t>(
+        std::ceil(std::sqrt(static_cast<double>(count))));
+    std::vector<piz::Vector2> initial_positions;
+    initial_positions.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        piz::SphFluidParticle2D particle;
+        particle.position = {
+            static_cast<double>(i % side) * 0.30,
+            static_cast<double>(i / side) * 0.30};
+        particle.velocity = {
+            (static_cast<double>(i % 3) - 1.0) * 0.01,
+            (static_cast<double>(i % 5) - 2.0) * 0.01};
+        particle.mass = 0.05;
+        fluid.add_particle(particle);
+        initial_positions.push_back(particle.position);
+    }
+
+    const double elapsed = measure_milliseconds([&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& particle = fluid.particles()[i];
+            particle.position = initial_positions[i];
+            particle.velocity = {
+                (static_cast<double>(i % 3) - 1.0) * 0.01,
+                (static_cast<double>(i % 5) - 2.0) * 0.01};
+        }
+        if (!fluid.step(0.0005)) {
+            std::cerr << "SPH benchmark rejected input.\n";
+            std::exit(10);
+        }
+    }, 7);
+    std::cout << "sph_step," << count << ",0.00," << std::fixed
+              << std::setprecision(4) << elapsed << ','
+              << fluid.last_candidate_pair_count() << ','
+              << fluid.last_neighbor_pair_count() << '\n';
+}
+
 void benchmark_dense_collision_pipeline(std::size_t count) {
     const std::size_t side = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<double>(count))));
@@ -299,7 +345,7 @@ void benchmark_dense_collision_pipeline(std::size_t count) {
 } // namespace
 
 int main() {
-    std::cout << "benchmark,objects,cell_size,median_ms,candidate_pairs,actual_overlaps\n";
+    std::cout << "benchmark,objects,cell_size,median_ms,candidate_pairs,actual_pairs\n";
     for (const std::size_t count : {100U, 1000U, 5000U}) {
         benchmark_broadphase(count, false, 2.0);
         benchmark_particles(count);
@@ -307,6 +353,9 @@ int main() {
     benchmark_particles(10000);
     for (const std::size_t count : {100U, 500U, 1000U})
         benchmark_rigid_bodies(count);
+    // SPH density/pressure/viscosity workloads share the same compact grid.
+    for (const std::size_t count : {100U, 400U, 900U})
+        benchmark_sph(count);
     // Measure increasing dense workloads with real contacts, not merely
     // broadphase false positives. Contact counts are checked against geometry.
     for (const std::size_t count : {100U, 400U, 900U})

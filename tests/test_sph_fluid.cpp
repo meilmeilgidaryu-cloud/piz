@@ -1,0 +1,118 @@
+#include "engine/sph_fluid.hpp"
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+void test_sph_fluid() {
+    piz::SphFluidSettings2D pressure_settings;
+    pressure_settings.smoothing_length = 1.0;
+    pressure_settings.rest_density = 0.1;
+    pressure_settings.pressure_stiffness = 0.5;
+    pressure_settings.viscosity = 0.0;
+    pressure_settings.gravity = {};
+    piz::SphFluid2D pressure_fluid(pressure_settings);
+
+    piz::SphFluidParticle2D left;
+    left.position = {-0.25, 0.0};
+    left.mass = 1.0;
+    piz::SphFluidParticle2D right;
+    right.position = {0.25, 0.0};
+    right.mass = 1.0;
+    pressure_fluid.add_particle(left);
+    pressure_fluid.add_particle(right);
+
+    if (!pressure_fluid.step(0.001) ||
+        pressure_fluid.last_neighbor_pair_count() != 1)
+        throw std::runtime_error("SPH solver must discover a nearby fluid pair");
+    const auto& pressure_particles = pressure_fluid.particles();
+    if (!(pressure_particles[0].density > 0.0) ||
+        !(pressure_particles[1].density > 0.0) ||
+        !(pressure_particles[0].pressure > 0.0) ||
+        !(pressure_particles[1].pressure > 0.0) ||
+        !std::isfinite(pressure_particles[0].density) ||
+        !std::isfinite(pressure_particles[1].density))
+        throw std::runtime_error("SPH density and pressure must remain finite and positive");
+    if (!(pressure_particles[0].velocity.x < 0.0) ||
+        !(pressure_particles[1].velocity.x > 0.0) ||
+        std::abs(pressure_particles[0].velocity.x +
+                 pressure_particles[1].velocity.x) > 1e-10 ||
+        !(pressure_particles[1].position.x - pressure_particles[0].position.x > 0.5))
+        throw std::runtime_error("Symmetric SPH pressure must separate particles and conserve momentum");
+
+    // Viscosity transfers momentum between neighbors and reduces relative speed.
+    piz::SphFluidSettings2D viscosity_settings;
+    viscosity_settings.smoothing_length = 1.0;
+    viscosity_settings.rest_density = 100.0;
+    viscosity_settings.pressure_stiffness = 0.0;
+    viscosity_settings.viscosity = 1.0;
+    viscosity_settings.gravity = {};
+    piz::SphFluid2D viscous_fluid(viscosity_settings);
+    piz::SphFluidParticle2D moving_left;
+    moving_left.position = {-0.25, 0.0};
+    moving_left.velocity = {1.0, 0.0};
+    moving_left.mass = 1.0;
+    piz::SphFluidParticle2D moving_right;
+    moving_right.position = {0.25, 0.0};
+    moving_right.velocity = {-1.0, 0.0};
+    moving_right.mass = 1.0;
+    viscous_fluid.add_particle(moving_left);
+    viscous_fluid.add_particle(moving_right);
+    if (!viscous_fluid.step(0.001))
+        throw std::runtime_error("SPH viscosity step must succeed for valid neighbors");
+    const auto& viscous_particles = viscous_fluid.particles();
+    if (!(viscous_particles[0].velocity.x < 1.0) ||
+        !(viscous_particles[1].velocity.x > -1.0) ||
+        std::abs(viscous_particles[0].velocity.x +
+                 viscous_particles[1].velocity.x) > 1e-10)
+        throw std::runtime_error("SPH viscosity must reduce relative velocity and conserve momentum");
+
+    // A distant pair is not a fluid neighbor and receives only external gravity.
+    piz::SphFluidSettings2D gravity_settings;
+    gravity_settings.smoothing_length = 0.5;
+    gravity_settings.rest_density = 100.0;
+    gravity_settings.pressure_stiffness = 0.0;
+    gravity_settings.viscosity = 0.0;
+    gravity_settings.gravity = {0.0, -9.81};
+    piz::SphFluid2D gravity_fluid(gravity_settings);
+    piz::SphFluidParticle2D isolated_a;
+    isolated_a.position = {-2.0, 3.0};
+    piz::SphFluidParticle2D isolated_b;
+    isolated_b.position = {2.0, 3.0};
+    gravity_fluid.add_particle(isolated_a);
+    gravity_fluid.add_particle(isolated_b);
+    if (!gravity_fluid.step(0.01) ||
+        gravity_fluid.last_neighbor_pair_count() != 0 ||
+        std::abs(gravity_fluid.particles()[0].velocity.y + 0.0981) > 1e-10 ||
+        std::abs(gravity_fluid.particles()[0].position.y - 2.999019) > 1e-9)
+        throw std::runtime_error("SPH isolated particles must integrate external gravity without false neighbors");
+
+    const auto before_invalid_delta = gravity_fluid.particles()[0].position;
+    if (gravity_fluid.step(0.0) ||
+        gravity_fluid.step(std::numeric_limits<double>::quiet_NaN()) ||
+        (gravity_fluid.particles()[0].position - before_invalid_delta).length() > 0.0)
+        throw std::runtime_error("SPH solver must reject invalid timesteps without modifying state");
+
+    bool invalid_settings_rejected = false;
+    try {
+        auto invalid = pressure_settings;
+        invalid.smoothing_length = -1.0;
+        piz::SphFluid2D invalid_fluid(invalid);
+    } catch (const std::invalid_argument&) {
+        invalid_settings_rejected = true;
+    }
+    if (!invalid_settings_rejected)
+        throw std::runtime_error("SPH solver must reject invalid smoothing length");
+
+    bool invalid_particle_rejected = false;
+    try {
+        piz::SphFluid2D invalid_fluid;
+        piz::SphFluidParticle2D invalid_particle;
+        invalid_particle.mass = 0.0;
+        invalid_fluid.add_particle(invalid_particle);
+    } catch (const std::invalid_argument&) {
+        invalid_particle_rejected = true;
+    }
+    if (!invalid_particle_rejected)
+        throw std::runtime_error("SPH solver must reject non-positive particle mass");
+}

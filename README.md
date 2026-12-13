@@ -11,7 +11,7 @@ CPU-only operation is mandatory. GPU acceleration is optional.
 
 ## Current foundation
 - C++20 / CMake and a native Win32 desktop workbench
-- Fixed-step simulation clock, radius-based particle disks and oriented rigid bodies
+- Fixed-step simulation clock, radius-based particle disks, 2D SPH fluid particles and oriented rigid bodies
 - Uniform-grid broadphase, particle-circle contacts, AABB/OBB narrowphase, accumulated sequential impulses, configurable Coulomb friction and penetration correction
 - Translational swept-AABB CCD for fast static/dynamic and dynamic/dynamic impacts
 - GUI scene with selectable oriented rigid-body visuals, contact markers, pan/zoom, body creation and basic mass/static-state editing
@@ -33,6 +33,8 @@ CCD now advances translational motion through a globally time-ordered impact loo
 
 Particle disks collide with other particles and oriented rigid bodies through the uniform-grid broadphase. Circle-circle and circle-OBB contacts use restitution, Coulomb friction and mass-weighted positional correction; off-centre circle-OBB impulses also transfer angular response to dynamic rigid bodies. Particle collision paths are currently discrete (no particle CCD).
 
+A separate 2D SPH module computes particle density with a poly6 kernel, non-negative equation-of-state pressure with a spiky gradient, and symmetric pairwise viscosity using uniform-grid neighbors. It is a CPU reference implementation with a fixed caller-supplied time step and no boundary coupling to the rigid-body solver yet.
+
 ## Performance policy
 Keep a scalar CPU reference path, avoid oversubscribing a 2-core / 4-thread CPU, and base data-layout or SIMD optimization on repeatable measurements. Keep GPU transfers batched and asynchronous where practical. Treat 2 GB VRAM as a strict budget and always provide CPU fallback. Physical GTX 1050 validation must be performed on the actual device; a GitHub runner is not GPU validation.
 
@@ -44,7 +46,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Performance benchmark
-Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for sparse uniform-grid broadphase, a same-cell 1,000-proxy workload swept across cell sizes 0.10–2.00, particle integration (100 through 10,000 particles), sparse rigid-body simulation (100 through 1,000 bodies), and dense collision workloads. Rigid-body collision-pipeline scenes use 100, 400 and 900 bodies, execute narrowphase detection plus six sequential-impulse solver iterations, and verify contact counts against an independent all-pairs AABB-overlap count. Particle-circle scenes use 100, 400 and 900 particles and independently verify the reported contact count against all-pairs circle geometry. Particle-rigid scenes use the same particle counts against a static OBB floor and independently verify the reported count against circle-to-OBB distance. These checks ensure that the timings represent real collisions rather than only broadphase false positives. Broadphase rows report cell size, candidate-pair count and actual AABB-overlap count. The grid filters non-overlapping AABBs before emitting pairs, including in the oversized-proxy fallback. The same-cell geometry is identical across the cell-size sweep, so candidate reduction can be compared against the extra grid-entry and sorting cost. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile; generic GitHub-hosted runner timings are not target-hardware certification.
+Run `piz_engine_benchmarks.exe` after building. It prints CSV median timings for sparse uniform-grid broadphase, a same-cell 1,000-proxy workload swept across cell sizes 0.10–2.00, particle integration (100 through 10,000 particles), sparse rigid-body simulation (100 through 1,000 bodies), and dense collision workloads. Rigid-body collision-pipeline scenes use 100, 400 and 900 bodies, execute narrowphase detection plus six sequential-impulse solver iterations, and verify contact counts against an independent all-pairs AABB-overlap count. Particle-circle scenes use 100, 400 and 900 particles and independently verify the reported contact count against all-pairs circle geometry. Particle-rigid scenes use the same particle counts against a static OBB floor and independently verify the reported count against circle-to-OBB distance. SPH scenes use 100, 400 and 900 fluid particles and report broadphase candidate pairs versus pairs inside the smoothing length. These checks ensure that the timings represent real interactions rather than only broadphase false positives. Broadphase rows report cell size, candidate-pair count and actual AABB-overlap count. The grid filters non-overlapping AABBs before emitting pairs, including in the oversized-proxy fallback. The same-cell geometry is identical across the cell-size sweep, so candidate reduction can be compared against the extra grid-entry and sorting cost. Results are informational, not flaky pass/fail gates. Compare Release builds on the target Core i3 under the same power profile; generic GitHub-hosted runner timings are not target-hardware certification.
 
 ## CI
 All automated builds and tests use GitHub-hosted Windows runners. Self-hosted runners are not used.
